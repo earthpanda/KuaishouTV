@@ -1,4 +1,3 @@
-import java.io.File
 import java.util.Properties
 
 plugins {
@@ -98,12 +97,16 @@ data class ReleaseSigning(
 
 fun signingProperties(): ReleaseSigning? {
     val properties = Properties()
+    val localFile = rootProject.file("local.properties")
+    val localProperties = Properties()
+    if (localFile.isFile) localFile.inputStream().use { localProperties.load(it) }
     val envPath = System.getenv("KUAISHOUTV_KEYSTORE_PROPERTIES")
         ?: System.getenv("DOUYINTV_KEYSTORE_PROPERTIES")
     val sources = listOfNotNull(
-        envPath?.let { File(it) },
+        envPath?.let { rootProject.file(it) },
         rootProject.file("keystore.properties"),
-        rootProject.file("local.properties"),
+        localProperties.getProperty("releaseSigningProperties")?.let { rootProject.file(it) },
+        localFile,
     )
     val source = sources.firstOrNull { it.isFile } ?: return null
     source.inputStream().use { properties.load(it) }
@@ -111,7 +114,7 @@ fun signingProperties(): ReleaseSigning? {
     val storePassword = properties.getProperty("storePassword") ?: return null
     val keyAlias = properties.getProperty("keyAlias") ?: return null
     val keyPassword = properties.getProperty("keyPassword") ?: storePassword
-    val keystore = source.parentFile.resolve(storeFile)
+    val keystore = source.absoluteFile.parentFile.resolve(storeFile)
     require(keystore.isFile) { "Release keystore is missing" }
     return ReleaseSigning(
         storeFile = keystore.absolutePath,
