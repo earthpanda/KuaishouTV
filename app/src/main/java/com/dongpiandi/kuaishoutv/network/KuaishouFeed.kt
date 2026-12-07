@@ -111,8 +111,8 @@ private fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.cont
 private fun JsonObject.number(name: String) = (this[name] as? JsonPrimitive)?.longOrNull
 
 private val FEED_QUERY = """
-    query visionNewRecoFeed($page: String) {
-      visionNewRecoFeed(page: $page) {
+    query visionNewRecoFeed(${'$'}page: String) {
+      visionNewRecoFeed(page: ${'$'}page) {
         result
         feeds {
           photo {
