@@ -1,0 +1,43 @@
+<resources>
+    <string name="app_name">Playback SDK 示例</string>
+    <string name="choose_file">选择本地视频</string>
+    <string name="url_hint">HTTP/HTTPS MP4 视频直链</string>
+    <string name="open_network">播放网络视频</string>
+    <string name="url_required">请先输入视频直链。</string>
+    <string name="buffer_value">缓冲 %1$d%%</string>
+    <string name="play">播放</string>
+    <string name="pause">暂停</string>
+    <string name="stop">停止</string>
+    <string name="seek_start">回到开头</string>
+    <string name="seek_forward">前进 5 秒</string>
+    <string name="step">下一帧</string>
+    <string name="capture">截图</string>
+    <string name="speed_half">0.5×</string>
+    <string name="speed_normal">1×</string>
+    <string name="speed_double">2×</string>
+    <string name="grayscale">灰度</string>
+    <string name="muted">静音</string>
+    <string name="whole_loop">整段循环</string>
+    <string name="mark_a">标记 A</string>
+    <string name="mark_b">标记 B</string>
+    <string name="clear_loop">退出循环</string>
+    <string name="record_start">开始录制</string>
+    <string name="record_finish">结束保存</string>
+    <string name="record_cancel">取消录制</string>
+    <string name="release">释放播放器</string>
+    <string name="initializing">正在初始化…</string>
+    <string name="ready">请选择本地视频或输入视频直链。离开页面会停止播放。</string>
+    <string name="submitted">已提交</string>
+    <string name="invalid_interval">请先标记 A，再播放至少半秒后标记 B。</string>
+    <string name="mark_a_value">A = %1$d ms</string>
+    <string name="saved">已保存：%1$s</string>
+    <string name="record_wait">正在准备录制</string>
+    <string name="record_active">正在录制实际播放输出</string>
+    <string name="record_finishing">正在保存录制</string>
+    <string name="cancelled">已取消录制</string>
+    <string name="position_label">位置 / 总时长（ms）</string>
+    <string name="speed_label">当前倍速</string>
+    <string name="frame_label">逐帧位置（ns）</string>
+    <string name="loop_label">当前循环（ms）</string>
+    <string name="decoder_label">实际解码器（HW 为硬解）</string>
+</resources>

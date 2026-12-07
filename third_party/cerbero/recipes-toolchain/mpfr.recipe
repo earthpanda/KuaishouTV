@@ -1,0 +1,16 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+class Recipe(recipe.Recipe):
+    name = 'mpfr'
+    version = '4.2.1'
+    stype = SourceType.TARBALL
+    url = 'https://ftpmirror.gnu.org/gnu/mpfr/mpfr-%(version)s.tar.bz2'
+    tarball_checksum = 'b9df93635b20e4089c29623b19420c4ac848a1b29df1cfd59f26cab0d2666aa0'
+    licenses = [License.LGPLv3Plus]
+    configure_options = [
+        '--disable-shared',
+        '--enable-static'
+    ]
+    deps = ['gmp']
+
+    override_libtool = False

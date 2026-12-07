@@ -1,0 +1,5 @@
+from pathlib import Path
+
+prefix = Path(home_dir, 'build-tools').as_posix()
+sources = Path(home_dir, 'sources', 'build-tools').as_posix()
+cache_file = 'build-tools.cache'

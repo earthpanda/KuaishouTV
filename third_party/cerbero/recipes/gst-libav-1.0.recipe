@@ -1,0 +1,19 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+class Recipe(custom.GStreamer):
+    name = 'gst-libav-1.0'
+    licenses = [License.LGPLv2Plus]
+    btype = BuildType.MESON
+    tarball_checksum = '98ad3d7f8932c495e268708903f1c3388d5f26a0db34727a9f861ee23b724177'
+    deps = ['gstreamer-1.0', 'gst-plugins-base-1.0', 'ffmpeg']
+
+    files_plugins_codecs_restricted = ['%(libdir)s/gstreamer-1.0/libgstlibav%(mext)s']
+    files_plugins_codecs_restricted_devel = [
+        '%(libdir)s/gstreamer-1.0/libgstlibav.a', '%(libdir)s/gstreamer-1.0/libgstlibav.la',
+    ]
+
+    def prepare(self):
+        if not self.using_msvc():
+            self.append_env('CFLAGS', '-Wno-deprecated-declarations')
+        if self.config.variants.nodebug:
+            self.append_env('CFLAGS', '-DGST_LEVEL_MAX=GST_LEVEL_FIXME')

@@ -1,0 +1,11 @@
+include MANIFEST.in.in
+include LICENSE.LGPL
+include Makefile
+include cerbero-uninstalled
+include cerbero-uninstalled.bat
+include cerbero-uninstalled.ps1
+include README.md
+include ruff.toml
+recursive-include test *.py
+global-exclude recipes/custom.py
+global-exclude packages/custom.py

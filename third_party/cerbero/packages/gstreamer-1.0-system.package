@@ -1,0 +1,45 @@
+# vi:si:et:sw=4:sts=4:ts=4:syntax=python
+# -*- Mode: Python -*-
+
+
+class Package(custom.GStreamer, package.Package):
+
+    name = 'gstreamer-1.0-system'
+    shortdesc = 'GStreamer 1.0 system plugins'
+    longdesc = 'GStreamer 1.0 system plugins'
+    uuid = 'fe9b6b9e-0817-4a2f-9838-44e1d9377435'
+    deps = ['gstreamer-1.0-core']
+
+    files = ['gst-plugins-base-1.0:plugins_sys', 'gst-plugins-good-1.0:plugins_sys',
+            'gst-plugins-ugly-1.0:plugins_sys', 'gst-plugins-bad-1.0:plugins_sys']
+    files_devel = ['gst-plugins-base-1.0:plugins_sys_devel',
+            'gst-plugins-good-1.0:plugins_sys_devel',
+            'gst-plugins-ugly-1.0:plugins_sys_devel',
+            'gst-plugins-bad-1.0:plugins_sys_devel']
+
+    platform_files = {
+      Platform.DARWIN: ['moltenvk:libs'],
+      Platform.IOS: ['moltenvk:libs'],
+      Platform.TVOS: ['moltenvk:libs'],
+    }
+
+    def prepare(self):
+        if self.config.variants.cdparanoia:
+            self.files += ['cdparanoia:libs']
+
+        if self.config.variants.rust and \
+           (self.config.target_platform != Platform.WINDOWS or \
+            self.config.target_arch != Architecture.ARM64):
+            self.files.append('gst-plugins-rs:plugins_sys')
+            self.files_devel.append('gst-plugins-rs:plugins_sys_devel')
+
+        if self.config.target_platform == Platform.ANDROID:
+            self.files += ['tinyalsa:libs']
+            self.files_devel += ['tinyalsa:files_devel']
+
+        # webview2 is linked statically into the corresponding plugin, so we
+        # don't want to distribute any files belonging to the package. However,
+        # we must include an empty file category here so that fetch-package
+        # works correctly.
+        if self.config.target_platform == Platform.WINDOWS:
+            self.files_devel += ['webview2:files_devel']

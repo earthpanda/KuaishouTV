@@ -1,0 +1,21 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+
+class Recipe(recipe.Recipe):
+    name = 'libiconv'
+    version = '1.15'
+    # only libraries are LGPLv2+, tools are GPLv3+ and defined below
+    licenses = [License.LGPLv2Plus]
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'gnu://.tar.gz'
+    tarball_checksum = 'ccf536620a45458d26ba83887a983b96827001e92a13847b45e4925cc8913178'
+    patches = [
+        'libiconv/0001-Add-a-meson-build-file-for-just-libiconv.patch',
+    ]
+
+    #files_bins = ['iconv']
+    #licenses_bins = [License.GPLv3Plus]
+    files_libs = ['libiconv']
+    files_devel = ['include/iconv.h', 'include/libcharset.h',
+                   'include/localcharset.h' ]

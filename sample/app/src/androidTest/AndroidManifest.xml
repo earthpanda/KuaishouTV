@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="com.ai.playback.sample.test.FixturePickerActivity"
+            android:exported="true" android:process=":fixture" />
+        <!-- Test APK only: exposes a generated fixture, never user files. A separate UID
+             reproduces providers that grant readable fds without granting filesystem paths. -->
+        <provider
+            android:name="com.ai.playback.sample.test.FixtureProvider"
+            android:authorities="com.ai.playback.sample.test.fixture"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:process=":fixture" />
+    </application>
+</manifest>

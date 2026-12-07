@@ -1,0 +1,31 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+class Recipe(recipe.Recipe):
+    name = 'ninja'
+    version = '1.12.1'
+    licenses = [License.Apachev2]
+    btype = BuildType.CUSTOM
+    stype = SourceType.TARBALL
+    url = 'https://github.com/ninja-build/ninja/archive/v%(version)s.tar.gz'
+    tarball_checksum = '821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a'
+    patches = ['ninja/0001-configure.py-Look-for-cl.exe-before-assuming-MSVC.patch']
+
+    files_bins = ['ninja']
+
+    def prepare(self):
+        if self.config.is_automatically_symbolicable() or Platform.is_apple(self.config.target_platform):
+            self.symbolicate_manually = False
+
+    def configure(self):
+        shell.new_call([self.config.python_exe, 'configure.py', '--bootstrap', '--verbose'],
+                       self.build_dir, logfile=self.logfile, env=self.env)
+
+    async def install(self):
+        ninja = 'ninja'
+        if self.platform == Platform.WINDOWS:
+            ninja += '.exe'
+        bindir = os.path.join (self.config.prefix, "bin")
+        if not os.path.exists(bindir):
+            os.makedirs(bindir)
+        os.replace(os.path.join(self.build_dir, ninja),
+                   os.path.join(bindir, ninja))

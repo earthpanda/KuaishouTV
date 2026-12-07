@@ -1,0 +1,56 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+import os
+from cerbero.tools.libtool import LibtoolLibrary
+
+class Recipe(recipe.Recipe):
+    name = 'glib-networking'
+    version = '2.90.0'
+    licenses = [{License.LGPLv2Plus: None, License.Misc: ['LICENSE_EXCEPTION']}]
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'gnome://'
+    tarball_checksum = '83a75e3d9c36b66ee86d3281c2fc997816101968a5126ba322b2acb9a74dd8c0'
+
+    # static_modules is now governed by default_library
+    # https://gitlab.gnome.org/GNOME/glib-networking/-/commit/270d54a5ef9a3c9cb96997dbe0fbcb329dbf80e8
+    meson_options = {'libproxy': 'enabled', 'gnome_proxy': 'disabled',
+                     'gnutls': 'disabled', 'openssl': 'enabled'}
+    deps = ['glib', 'libproxy', 'openssl']
+
+    patches = [
+        'glib-networking/0001-openssl-Fix-threading-race-conditions.patch',
+        'glib-networking/0002-openssl-Do-not-hold-mutex-across-blocking-I-O-wait.patch',
+        'glib-networking/0003-openssl-Drop-lock_ssl-function.patch',
+        'glib-networking/0004-openssl-Guard-some-more-member-accesses-with-mutex.patch',
+    ]
+
+    files_plugins = [
+        '%(libdir)s/gio/modules/libgiolibproxy%(mext)s',
+        '%(libdir)s/gio/modules/libgioopenssl%(mext)s',
+    ]
+    files_plugins_devel = []
+    files_lang = ['glib-networking']
+    files_devel = []
+
+    def prepare(self):
+        # Glib doesn't support static libraries on Windows yet
+        if self.config.target_platform == Platform.WINDOWS:
+            self.library_type = LibraryType.SHARED
+        else:
+            self.files_plugins_devel += [
+                '%(libdir)s/gio/modules/libgiolibproxy.a',
+                '%(libdir)s/gio/modules/libgioopenssl.a',
+            ]
+            # Only generated when building the static module
+            self.files_plugins_devel += [
+                '%(libdir)s/gio/modules/pkgconfig/giolibproxy.pc',
+                '%(libdir)s/gio/modules/pkgconfig/gioopenssl.pc',
+            ]
+
+    def post_install(self):
+        if self.config.target_platform != Platform.WINDOWS:
+            # Meson does not generate la files
+            LibtoolLibrary('gioopenssl', None, None, None,
+                    os.path.join(self.config.libdir, 'gio', 'modules'),
+                    self.config.target_platform, deps=['ssl', 'crypto']).save()
+        super().post_install()

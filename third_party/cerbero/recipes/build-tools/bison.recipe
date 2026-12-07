@@ -1,0 +1,14 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+import shutil
+
+class Recipe(recipe.Recipe):
+    name = 'bison'
+    version = '3.8.2'
+    licenses = [License.GPLv3Plus]
+    stype = SourceType.TARBALL
+    url = 'gnu://'
+    tarball_checksum = '9bba0214ccf7f1079c5d59210045227bcf619519840ebfa80cd3849cff5a5bf2'
+    deps = ['automake', 'autoconf']
+    override_libtool = False
+
+    files_bins = ['bison', 'yacc']

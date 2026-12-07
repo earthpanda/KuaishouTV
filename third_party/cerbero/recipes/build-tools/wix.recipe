@@ -1,0 +1,28 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+import os
+from cerbero.utils import shell
+
+
+class Recipe(recipe.Recipe):
+    name = 'wix'
+    version = '5.0.1'
+    stype = SourceType.TARBALL
+    url = 'https://github.com/wixtoolset/wix/releases/download/v%(version)s/wix-cli-x64.msi'
+    tarball_checksum = 'c07686d17feed239b9dfa2fc2c14967e0fa03d693b87a4da49548a17b74229a9'
+    deps = ['winetricks', 'wine-mono']
+    btype = BuildType.CUSTOM
+
+    async def extract(self):
+        pass
+
+    async def install(self):
+        if self.config.platform == Platform.LINUX:
+            wine_path = os.path.join(self.config.prefix, 'share', 'wine')
+            if not os.path.exists(wine_path):
+                os.makedirs(wine_path)
+            # Override the environment with the Wine prefix
+            env = self.config.get_wine_runtime_env(self.config.prefix, self.env)
+            winetricks_tool = os.path.join(self.config.prefix, 'bin', 'winetricks')
+            await shell.async_call(['xvfb-run', winetricks_tool, '-q', 'dotnet6'], env=env, logfile=self.logfile)
+            await shell.async_call(['wine', 'msiexec', '/i', os.path.join(self.download_dir, self.tarball_name)],
+                cmd_dir=wine_path, env=env, logfile=self.logfile)

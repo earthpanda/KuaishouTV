@@ -1,0 +1,44 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+
+class Recipe(recipe.Recipe):
+    name = 'pkg-config'
+    version = '0.29.2'
+    licenses = [License.GPLv2Plus]
+    stype = SourceType.TARBALL
+    url = 'https://pkgconfig.freedesktop.org/releases/pkg-config-%(version)s.tar.gz'
+    tarball_checksum = '6fc69c01688c9458a57eb9a1664c9aba372ccda420a02bf4429fe610e7e7d591'
+    btype = BuildType.MESON
+    # Meson 1.9+ now overrides subproject's default options with cli ones
+    library_type = LibraryType.STATIC
+    meson_options = {
+        'host_tool': 'disabled',
+        'internal_glib': 'enabled',
+        'define_prefix': 'disabled',
+    }
+
+    # We want to link these statically into pkg-config, so for proxy-libintl
+    # don't use the existing recipe which will build only a shared version
+    # but just download a separate copy for static linking. It's just two
+    # source files. For GLib we need to patch the GLib after the subproject
+    # download in order to disable gobject, gio, GRegexp and other external
+    # dependencies, and this will be done by meson as part of the subproject
+    # download and the diff_files in the glib.wrap.
+    meson_subprojects = ['glib', 'proxy-libintl']
+
+    patches = [
+        'pkg-config/0001-Automatically-detect-prefix-on-macOS-too.patch',
+        'pkg-config/0001-Add-Meson-build-optionally-with-internal-glib-subpro.patch',
+        # https://gitlab.gnome.org/GNOME/glib/-/merge_requests/3237
+        # backported into 2.74.6
+        'pkg-config/0001-Fix-glib-build-on-Windows.patch',
+        # https://gitlab.freedesktop.org/gstreamer/cerbero/-/work_items/585
+        'pkg-config/0001-Always-use-as-dir-separator-on-Windows-and-escape-sp.patch',
+    ]
+
+    files_bins = ['pkg-config']
+    files_devel = ['share/aclocal/pkg.m4']
+
+    def prepare(self):
+        if not self.using_msvc():
+            self.append_env('CFLAGS', '-Wno-error=format-nonliteral')

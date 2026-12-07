@@ -1,0 +1,9 @@
+* text=auto
+
+gradlew text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.bat text eol=crlf
+
+# Preserve vendored upstream blobs, including fixtures and platform scripts.
+third_party/** -text

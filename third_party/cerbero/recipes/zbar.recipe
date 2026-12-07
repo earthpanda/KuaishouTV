@@ -1,0 +1,28 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+from cerbero.tools.libtool import LibtoolLibrary
+
+
+class Recipe(recipe.Recipe):
+    name = 'zbar'
+    version = '0.23.93'
+    btype = BuildType.MESON
+    stype = SourceType.TARBALL
+    url = 'https://linuxtv.org/downloads/zbar/zbar-%(version)s.tar.gz'
+    tarball_checksum = '78ae427a529f0399561bc198de5c2c7ca3f11d05fa9e903e65e501168433d218'
+    files_libs = ['libzbar']
+    files_devel = ['include/zbar.h', '%(libdir)s/pkgconfig/zbar.pc']
+
+    patches = [
+        f'{name}/0001-Add-Meson-build.patch',
+    ]
+
+    def prepare(self):
+        if self.config.target_platform in (Platform.WINDOWS, Platform.ANDROID):
+            self.deps.append('libiconv')
+
+    def post_install(self):
+         # Meson does not generate la files
+         libtool_la = LibtoolLibrary('zbar', None, None, None,
+                                     self.config.libdir, self.config.target_platform)
+         libtool_la.save()
+         super().post_install()

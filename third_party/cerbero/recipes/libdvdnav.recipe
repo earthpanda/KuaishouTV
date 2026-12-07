@@ -1,0 +1,18 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+
+class Recipe(recipe.Recipe):
+    name = 'libdvdnav'
+    version = '6.1.1'
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'https://download.videolan.org/pub/videolan/libdvdnav/%(version)s/libdvdnav-%(version)s.tar.bz2'
+    tarball_checksum = 'c191a7475947d323ff7680cf92c0fb1be8237701885f37656c64d04e98d18d48'
+    licenses = [License.GPLv2Plus]
+    deps = ['libdvdread']
+    patches = [
+        f'{name}/0001-Add-Meson-build.patch',
+    ]
+
+    files_libs = ['libdvdnav']
+    files_devel = ['include/dvdnav', '%(libdir)s/pkgconfig/dvdnav.pc']

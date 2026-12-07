@@ -1,0 +1,35 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+from cerbero.tools.libtool import LibtoolLibrary
+
+class Recipe(recipe.Recipe):
+    name = 'libxml2'
+    version = '2.14.5'
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'gnome://'
+    tarball_checksum = '03d006f3537616833c16c53addcdc32a0eb20e55443cba4038307e3fa7d8d44b'
+    licenses = [{License.MIT: ['Copyright']}]
+
+    # Tests require API level 28 on Android
+    meson_options = {
+        'python': 'disabled',
+        'zlib': 'enabled',
+        'iconv': 'disabled',
+        'tests': 'false'
+    }
+
+    deps = [ 'zlib' ]
+
+    patches = [
+        f'{name}/0001-meson-Make-tests-optional.patch',
+    ]
+
+    files_libs = ['libxml2']
+    files_devel = ['include/libxml2', '%(libdir)s/pkgconfig/libxml-2.0.pc', 'bin/xmllint%(bext)s']
+ 
+    def post_install(self):
+        LibtoolLibrary(self.name, None, None, None,
+                        self.config.libdir, self.config.target_platform,
+                        deps=['z'],
+                        static_only=self.library_type == LibraryType.STATIC).save()
+        super().post_install()

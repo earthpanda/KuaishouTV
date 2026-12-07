@@ -1,0 +1,17 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" xmlns:vs="http://wixtoolset.org/schemas/v4/wxs/vs">
+	<Package Language="$(var.Language)" Manufacturer="$(var.Manufacturer)" Name="$(var.ProductName)" UpgradeCode="$(var.UpgradeCode)" Version="$(var.Version)" ProductCode="$(var.ProductID)">
+		<SummaryInformation Description="$(var.Description)" Manufacturer="$(var.Manufacturer)"/>
+
+		<!-- Upgrades -->
+		<MajorUpgrade DowngradeErrorMessage="A later version of [ProductName] is already installed. Setup will now exit"/>
+
+		<!-- Add/Remove Programs -->
+		<Property Id="ARPPRODUCTICON" Value="MainIcon" />
+		<Property Id="ARPCONTACT" Value="$(var.Manufacturer)" />
+		<Property Id="ARPURLINFOABOUT" Value="$(var.WebSiteName)" />
+		
+		<!-- UI -->
+		<SetProperty Id="INSTALLDIR" Value="[GSTINSTALLDIR]" Before="CostInitialize" Sequence="both" Condition="GSTINSTALLDIR AND NOT INSTALLDIR"/>
+		<ui:WixUI Id="$(var.UIType)" InstallDirectory="INSTALLDIR"/>
+	</Package>
+</Wix>

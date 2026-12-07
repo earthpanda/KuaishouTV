@@ -1,0 +1,8 @@
+class Recipe(recipe.Recipe):
+    name = 'toolchain'
+    version = '14.2.0'
+    stype = SourceType.CUSTOM
+    btype = BuildType.CUSTOM
+    deps = ['gcc', 'gendef', 'winstorecompat']
+    can_msvc = False
+

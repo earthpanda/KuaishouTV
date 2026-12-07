@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+.idea/
+*.iml
+**/build/
+**/.cxx/
+android/gst-android-build/
+local.properties
+.upstream/
+*.log
+*.part
+__pycache__/
+*.pyc

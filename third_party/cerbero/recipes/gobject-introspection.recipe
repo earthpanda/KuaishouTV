@@ -1,0 +1,121 @@
+ # -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+from cerbero.tools.libtool import LibtoolLibrary
+
+class Recipe(recipe.Recipe):
+    name = 'gobject-introspection'
+    version = '1.84.0'
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'gnome://'
+    tarball_checksum = '945b57da7ec262e5c266b89e091d14be800cc424277d82a02872b7d794a84779'
+    licenses = [License.LGPLv2Plus]
+    licenses_bins = [License.GPLv2Plus]
+    deps = ['glib'] # 'glib-base'
+    meson_options = {
+        'doctool': 'disabled',
+        'cairo': 'disabled',
+        'tests': 'false',
+    }
+
+    # libgirepository is built with shared_library()
+    library_type = LibraryType.SHARED
+    files_libs = ['libgirepository-1.0']
+    files_typelibs = ['cairo-1.0',
+        'DBus-1.0',
+        'DBusGLib-1.0',
+        'fontconfig-2.0',
+        'freetype2-2.0',
+        'Gio-2.0',
+        'GIRepository-2.0',
+        'GL-1.0',
+        'GLib-2.0',
+        'GModule-2.0',
+        'GObject-2.0',
+        'libxml2-2.0',
+        'win32-1.0',
+        'xfixes-4.0',
+        'xft-2.0',
+        'xrandr-1.3',
+        'xlib-2.0']
+    files_gi = [
+        '%(libdir)s/gobject-introspection/giscanner/__init__.py',
+        '%(libdir)s/gobject-introspection/giscanner/_giscanner*%(pext)s',
+        '%(libdir)s/gobject-introspection/giscanner/annotationmain.py',
+        '%(libdir)s/gobject-introspection/giscanner/annotationparser.py',
+        '%(libdir)s/gobject-introspection/giscanner/ast.py',
+        '%(libdir)s/gobject-introspection/giscanner/cachestore.py',
+        '%(libdir)s/gobject-introspection/giscanner/codegen.py',
+        '%(libdir)s/gobject-introspection/giscanner/docmain.py',
+        '%(libdir)s/gobject-introspection/giscanner/docwriter.py',
+        '%(libdir)s/gobject-introspection/giscanner/dumper.py',
+        '%(libdir)s/gobject-introspection/giscanner/gdumpparser.py',
+        '%(libdir)s/gobject-introspection/giscanner/girparser.py',
+        '%(libdir)s/gobject-introspection/giscanner/girwriter.py',
+        '%(libdir)s/gobject-introspection/giscanner/introspectablepass.py',
+        '%(libdir)s/gobject-introspection/giscanner/maintransformer.py',
+        '%(libdir)s/gobject-introspection/giscanner/message.py',
+        '%(libdir)s/gobject-introspection/giscanner/scannermain.py',
+        '%(libdir)s/gobject-introspection/giscanner/sectionparser.py',
+        '%(libdir)s/gobject-introspection/giscanner/shlibs.py',
+        '%(libdir)s/gobject-introspection/giscanner/sourcescanner.py',
+        '%(libdir)s/gobject-introspection/giscanner/testcodegen.py',
+        '%(libdir)s/gobject-introspection/giscanner/transformer.py',
+        '%(libdir)s/gobject-introspection/giscanner/utils.py',
+        '%(libdir)s/gobject-introspection/giscanner/xmlwriter.py'
+    ]
+    files_devel = [
+        'bin/g-ir-annotation-tool',
+        'bin/g-ir-compiler%(bext)s',
+        'bin/g-ir-generate%(bext)s',
+        'bin/g-ir-inspect%(bext)s',
+        'bin/g-ir-scanner',
+        'include/gobject-introspection-1.0',
+        '%(libdir)s/pkgconfig/gobject-introspection-1.0.pc',
+        '%(libdir)s/pkgconfig/gobject-introspection-no-export-1.0.pc',
+        'share/gobject-introspection-1.0',
+        'share/aclocal/introspection.m4'
+    ]
+
+    # https://gitlab.freedesktop.org/gstreamer/cerbero/-/merge_requests/1149#note_2562914
+    patches = [
+        # Remove the following two patches if introspected Glib is re-added
+        f'{name}/0001-Revert-build-Do-not-compile-uninstalled-GIR-into-typ.patch',
+        f'{name}/0002-Revert-build-Do-not-install-generated-GLib-GIR-files.patch',
+        # https://gitlab.gnome.org/GNOME/gobject-introspection/-/merge_requests/533
+        f'{name}/0003-girepository-Load-typelibs-from-a-relocatable-prefix.patch',
+        # https://gitlab.gnome.org/GNOME/gobject-introspection/-/merge_requests/531
+        f'{name}/0004-build-Fix-b_vscrt-value-use-without-converting-it-to.patch',
+        f'{name}/0005-windows-Do-not-use-msvc-syntax-for-pkg-config-parsin.patch',
+        f'{name}/0006-tests-Fix-path-parsing-for-Windows.patch',
+        # https://gitlab.gnome.org/GNOME/gobject-introspection/-/merge_requests/532
+        f'{name}/0007-g-ir-tools-Support-reading-rspfiles-for-arguments.patch',
+        # https://gitlab.gnome.org/GNOME/gobject-introspection/-/merge_requests/555
+        f'{name}/0008-giscanner-Disable-macros-double-quote-escaping-for-V.patch',
+        # https://gitlab.gnome.org/GNOME/gobject-introspection/-/merge_requests/559
+        f'{name}/0009-giscanner-Don-t-enable-macro-escaping-on-non-MSVC-co.patch',
+    ]
+
+    def prepare(self):
+        self.meson_options['python'] = self.config.get_build_python_exe()
+
+    async def extract(self):
+        await super().extract()
+        # In macOS, we use a main lib/glib-2.0/include/glibconfig.h that loads
+        # the architecture specific config from a subdirectory like:
+        # lib/glib-2.0/include/x86_64/glibconfig.h
+        # To generate correctly the introspection data g-ir-scanner must use
+        # the final glibconfig.h instead of the intermediate
+        if self.config.target_platform == Platform.DARWIN:
+            meson_build = os.path.join(self.src_dir, 'gir', 'meson.build')
+            shell.replace(meson_build, {
+                "'glibconfig.h'": "'{}/glibconfig.h'".format(self.config.target_arch)
+            })
+
+    def post_install(self):
+        # Meson does not generate la files
+        libtool_la = LibtoolLibrary('libgirepository-1.0', None, None, None,
+                                    self.config.libdir, self.config.target_platform,
+                                    deps=['gobject-2.0', 'gio-2.0', 'gmodule-2.0', 'ffi'])
+        libtool_la.save()
+        super().post_install()

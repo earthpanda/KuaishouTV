@@ -1,0 +1,44 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+from cerbero.tools.libtool import LibtoolLibrary
+
+
+class Recipe(recipe.Recipe):
+    # https://www.surina.net/soundtouch/
+    # sources are at Codeberg:
+    # https://codeberg.org/soundtouch/soundtouch
+    name = 'soundtouch'
+    version = '2.4.1'
+    btype = BuildType.MESON
+    stype = SourceType.TARBALL
+    # Codeberg only has a weak guarantee regarding tarball checksums, and
+    # surina.net is a personal website. Use our mirror.
+    url = f'https://gstreamer.freedesktop.org/src/mirror/{name}/{version}.tar.gz'
+    tarball_dirname = 'soundtouch'
+    tarball_checksum = 'e07abf20ce8f95850c280132e1f61ad400fc1f4011b7fac698a503de6aab6733'
+
+    patches = [
+        # https://wrapdb.mesonbuild.com/v2/soundtouch_2.4.1-1/get_patch
+        f'{name}/0001-Add-Meson-build.patch',
+    ]
+
+    licenses = [License.LGPLv2_1Plus]
+
+    files_libs = ['libSoundTouch']
+    files_devel = ['include/soundtouch', '%(libdir)s/pkgconfig/soundtouch.pc']
+
+    def prepare(self):
+        # FIXME: change to self.using_msvc() once the Windows cross
+        # builds update their GCC
+        if self.config.target_platform == Platform.WINDOWS:
+            # This library doesn't use export macros except on SoundTouchDLL
+            self.library_type = LibraryType.STATIC
+
+    def post_install (self):
+        dependency_libs = []
+        if self.config.target_platform == Platform.ANDROID:
+            dependency_libs += ['-lm', '-llog']
+        elif self.config.target_platform == Platform.LINUX:
+            dependency_libs += ['-lm']
+        LibtoolLibrary('SoundTouch', 2, 3, 2, self.config.libdir,
+                self.config.target_platform, deps=dependency_libs).save()
+        super().post_install()

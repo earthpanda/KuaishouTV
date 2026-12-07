@@ -1,0 +1,15 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+class Recipe(custom.GStreamer):
+    name = 'gst-rtsp-server-1.0'
+    btype = BuildType.MESON
+    tarball_checksum = '59181ed21a5bc0533fb4f77cb7bc6005d89365e834b0c1294afb9ab5f7d96fe0'
+    deps = ['gstreamer-1.0', 'gst-plugins-base-1.0', 'gst-plugins-bad-1.0']
+
+    files_devel = ['include/gstreamer-1.0/gst/rtsp-server', '%(libdir)s/pkgconfig/gstreamer-rtsp-server-1.0.pc']
+    files_libs = ['libgstrtspserver-1.0']
+    files_typelibs = ['GstRtspServer-1.0']
+    files_plugins_net = [ '%(libdir)s/gstreamer-1.0/libgstrtspclientsink%(mext)s' ]
+    files_plugins_net_devel = [
+        '%(libdir)s/gstreamer-1.0/libgstrtspclientsink.a', '%(libdir)s/gstreamer-1.0/libgstrtspclientsink.la',
+    ]

@@ -1,0 +1,24 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+from cerbero.tools.libtool import LibtoolLibrary
+
+class Recipe(recipe.Recipe):
+    name = 'libpsl'
+    version = '0.21.5'
+    licenses = [{License.MIT: ['COPYING']}]
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'https://github.com/rockdaboot/libpsl/releases/download/%(version)s/libpsl-%(version)s.tar.gz'
+    tarball_checksum = '1dcc9ceae8b128f3c0b3f654decd0e1e891afc6ff81098f227ef260449dae208'
+    meson_options = {'runtime': 'no', 'builtin': 'false', 'tests': 'false'}
+
+    patches = []
+
+    files_libs = ['libpsl']
+    files_devel = ['include/libpsl.h', '%(libdir)s/pkgconfig/libpsl.pc']
+
+    def post_install(self):
+        libtool_la = LibtoolLibrary('psl', 0, 0, 0, self.config.libdir,
+                self.config.target_platform)
+        libtool_la.save()
+        super().post_install()

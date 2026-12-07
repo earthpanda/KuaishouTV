@@ -1,0 +1,35 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+from cerbero.tools.libtool import LibtoolLibrary
+
+
+class Recipe(recipe.Recipe):
+    name = 'mpg123'
+    version = '1.32.7'
+    stype = SourceType.TARBALL
+    btype = BuildType.MESON
+    url = 'sf://.tar.bz2'
+    tarball_checksum = '3c8919243707951cac0e3c39bbf28653bcaffc43c98ff16801a27350db8f0f21'
+    licenses = [License.LGPLv2_1Plus]
+    # https://gitlab.freedesktop.org/gstreamer/meson-ports/libmpg123/
+    patches = [
+        f'{name}/0001-Add-Meson-build.patch',
+    ]
+
+    # Optimizations are supported by GNU assembler only
+    # TODO: see if gas-preprocessor.pl works on it
+    can_msvc = False
+
+    meson_options = {
+        'libout123': 'disabled',
+        'libsyn123': 'disabled',
+        'programs': 'disabled',
+    }
+
+    files_libs = ['libmpg123']
+    files_devel = ['include/mpg123.h', 'include/fmt123.h', '%(libdir)s/pkgconfig/libmpg123.pc']
+
+    def post_install(self):
+        libtool_la = LibtoolLibrary('mpg123', None, None, None, self.config.libdir,
+                self.config.target_platform)
+        libtool_la.save()
+        super().post_install()

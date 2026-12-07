@@ -1,0 +1,24 @@
+# vi:si:et:sw=4:sts=4:ts=4:syntax=python
+# -*- Mode: Python -*-
+
+
+class Package(custom.GStreamer, package.Package):
+
+    name = 'gstreamer-1.0-codecs-restricted'
+    shortdesc = 'GStreamer 1.0 restricted codecs with potential patent issues in some countries'
+    longdesc = 'GStreamer 1.0 restricted codecs with potential patent issues in some countries'
+    uuid = '0a4e77e8-3c8c-4e7d-890b-1538d36f1816'
+    deps = ['gstreamer-1.0-core']
+
+    files = ['vo-aacenc:libs', 'vvdec:libs',
+             'gst-plugins-ugly-1.0:plugins_codecs_restricted',
+             'gst-plugins-bad-1.0:plugins_codecs_restricted']
+    files_devel = ['gst-plugins-ugly-1.0:plugins_codecs_restricted_devel',
+                   'gst-plugins-bad-1.0:plugins_codecs_restricted_devel']
+
+    def prepare(self):
+        if self.config.variants.rust and \
+           (self.config.target_platform != Platform.WINDOWS or \
+            self.config.target_arch != Architecture.ARM64):
+            self.files.append('gst-plugins-rs:plugins_codecs_restricted')
+            self.files_devel.append('gst-plugins-rs:plugins_codecs_restricted_devel')

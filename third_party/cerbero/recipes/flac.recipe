@@ -1,0 +1,40 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+from cerbero.tools.libtool import LibtoolLibrary
+
+
+class Recipe(recipe.Recipe):
+    name = 'flac'
+    version = '1.4.3'
+    # only libraries are Xiph.org (aka BSD-like), tools are GPLv2+ and defined below
+    licenses = [{License.BSD_3_Clause: ['COPYING.Xiph']}]
+    stype = SourceType.TARBALL
+    url = 'xiph://'
+    tarball_checksum = '6c58e69cd22348f441b861092b825e591d0b822e106de6eb0ee4d05d27205b70'
+    deps = ['libogg']
+
+    btype = BuildType.MESON
+
+    patches = [
+        'flac/0001-Add-Meson-build.patch',
+        'flac/0001-meson-Disable-NEON-suport-on-Windows.patch',
+    ]
+
+    files_libs = ['libFLAC']
+
+    files_bins = ['flac', 'metaflac']
+    licenses_bins = [License.GPLv2Plus]
+
+    files_devel = [
+        '%(libdir)s/pkgconfig/flac.pc',
+        'include/FLAC',
+    ]
+
+    def prepare(self):
+        if self.config.target_platform == Platform.WINDOWS:
+            # Newer MinGW requires this define for sscanf in stdio.h
+            self.append_env('CFLAGS', '-D__USE_MINGW_ANSI_STDIO=1')
+
+    def post_install(self):
+        # Meson does not generate la files
+        LibtoolLibrary('libFLAC', None, None, None, self.config.libdir, self.config.target_platform).save()
+        super().post_install()

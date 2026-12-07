@@ -1,0 +1,18 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+import os
+import shutil
+from cerbero.utils import shell
+
+
+class Recipe(recipe.Recipe):
+    name = 'winetricks'
+    version = '20240105'
+    stype = SourceType.TARBALL
+    url = 'https://github.com/Winetricks/winetricks/archive/refs/tags/%(version)s.tar.gz'
+    tarball_checksum = 'e92929045cf9ffb1e8d16ef8fd971ea1cf63a28a73916b1951e9553c94482f61'
+    btype = BuildType.CUSTOM
+
+    async def install(self):
+        winetricks_tool = os.path.join(self.config.prefix, 'bin', self.name)
+        shutil.copy(os.path.join(self.build_dir, 'src', self.name), winetricks_tool)
+        await shell.async_call(['chmod', '+x', winetricks_tool])

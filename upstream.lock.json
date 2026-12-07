@@ -1,0 +1,31 @@
+{
+  "gstreamer_version": "1.28.8",
+  "source_layout": "vendored",
+  "android_archive": {
+    "url": "https://gstreamer.freedesktop.org/data/pkg/android/1.28.8/gstreamer-1.0-android-universal-1.28.8.tar.xz",
+    "sha256": "f19c6f971a956675402452fce0fe772d66dbd0d28d70999618355813ea593a99"
+  },
+  "sources": {
+    "gstreamer": {
+      "repository": "https://github.com/GStreamer/gstreamer.git",
+      "tag": "1.28.8",
+      "tag_object": "f8ebe9f819b730cbdee9f3f46a0a7fd6f38f9472",
+      "commit": "1b2a95a1b72787cda146b46df9605b168e5b683b",
+      "tree": "864528f1331f5d6fe8c48e004dc8e9e998f2f643",
+      "omitted_optional_submodules": [
+        {
+          "path": "subprojects/gst-integration-testsuites/medias",
+          "commit": "8850d668e87752c863b3fb01954464b0d1fffe4c",
+          "purpose": "Optional upstream integration-test media; not needed to build the Android playback profile."
+        }
+      ]
+    },
+    "cerbero": {
+      "repository": "https://github.com/GStreamer/cerbero.git",
+      "tag": "1.28.8",
+      "tag_object": "bf25e4cd8f4e6d598a4c109405b50c34673ea467",
+      "commit": "6fab30afc5d71596a72f878727232da3d4bcf44d",
+      "tree": "7113ab0be309ffb14d6da34afff670be4e8aed18"
+    }
+  }
+}

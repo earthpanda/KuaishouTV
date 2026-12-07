@@ -1,0 +1,22 @@
+# -*- Mode: Python -*- vi:si:et:sw=4:sts=4:ts=4:syntax=python
+
+
+class Recipe(recipe.Recipe):
+    name = 'gperf'
+    version = '3.1'
+    licenses = [License.GPLv2Plus]
+    stype = SourceType.TARBALL
+    url = 'gnu://.tar.gz'
+    tarball_checksum = '588546b945bba4b70b6a3a616e80b4ab466e3f33024a352fc2198112cdbb3ae2'
+    btype = BuildType.MESON
+
+    patches = [
+	    'gperf/0000-workaround-implicit-function-declaration-warnings.patch',
+	    'gperf/0001-tests-allow-passing-of-input-as-filename-argument-in.patch',
+	    'gperf/0002-doc-fix-up-hashbang-lines-for-perl-scripts.patch',
+	    'gperf/0003-doc-texi2html-add-outdir-option.patch',
+	    'gperf/0004-Add-meson-build-system-support.patch',
+    ]
+
+    files_bins = ['gperf']
+
