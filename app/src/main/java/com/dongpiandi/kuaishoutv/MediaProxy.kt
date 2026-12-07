@@ -13,6 +13,7 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
+import java.util.logging.Logger
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -27,6 +28,7 @@ private val mediaResponseCleanup = Executors.newFixedThreadPool(2) { task ->
 private fun closeMediaResponse(response: okhttp3.Response) {
     mediaResponseCleanup.execute { runCatching { response.close() } }
 }
+private val mediaLogger = Logger.getLogger("LanternMediaProxy")
 private const val PREFETCH_PREFIX_BYTES = 2 * 1024 * 1024
 
 internal fun mediaRequest(url: HttpUrl, method: String = "GET",
@@ -118,7 +120,7 @@ internal class MediaProxy(private val upstream: String,
                 val finished = try { prefetchDone.await(1200, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt(); return
                 }
-                android.util.Log.i("LanternMediaProxy", "prefetch handoff waitedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - waitingSince)} finished=$finished")
+                mediaLogger.info("prefetch handoff waitedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - waitingSince)} finished=$finished")
                 if (!finished) cancelPrefixPreparation()
             }
             val cached = if (eligible) {
@@ -129,7 +131,7 @@ internal class MediaProxy(private val upstream: String,
                     writeMediaHeaders(output, response, 200)
                     output.write(cached.bytes)
                     output.flush()
-                    android.util.Log.i("LanternMediaProxy", "prefetch reused bytes=${cached.bytes.size}")
+                    mediaLogger.info("prefetch reused bytes=${cached.bytes.size}")
                     copyMedia(route, response, output, cached.bytes.size.toLong())
                     output.flush()
                 }
@@ -143,10 +145,10 @@ internal class MediaProxy(private val upstream: String,
             response.use {
                 val status = it.code
                 if (status !in setOf(200, 206, 416)) {
-                    android.util.Log.w("LanternMediaProxy", "upstream HTTP status=$status")
+                    mediaLogger.warning("upstream HTTP status=$status")
                     writeError(output, 502); return
                 }
-                android.util.Log.i("LanternMediaProxy", "upstream status=$status length=${it.body?.contentLength() ?: -1} ranged=${range != null} acceptsRanges=${it.header("Accept-Ranges").equals("bytes", ignoreCase = true)} validator=${it.header("ETag") != null || it.header("Last-Modified") != null}")
+                mediaLogger.info("upstream status=$status length=${it.body?.contentLength() ?: -1} ranged=${range != null} acceptsRanges=${it.header("Accept-Ranges").equals("bytes", ignoreCase = true)} validator=${it.header("ETag") != null || it.header("Last-Modified") != null}")
                 val isManifest = it.request.url.encodedPath.endsWith(".m3u8", ignoreCase = true) ||
                     it.header("Content-Type").orEmpty().let { type -> type.contains("mpegurl", ignoreCase = true) }
                 if (isManifest && status == 200 && parts[0] == "GET") {
@@ -172,7 +174,7 @@ internal class MediaProxy(private val upstream: String,
             }
         } catch (e: IOException) {
             // The player can also close the socket during seek. Never log URLs or headers.
-            if (!closed) android.util.Log.w("LanternMediaProxy", "stream interrupted: ${e.javaClass.simpleName}")
+            if (!closed) mediaLogger.warning("stream interrupted: ${e.javaClass.simpleName}")
         } finally { sockets.remove(socket); try { socket.close() } catch (_: IOException) {} }
     }
 
@@ -230,7 +232,7 @@ internal class MediaProxy(private val upstream: String,
                     if (readFailure != null) throw readFailure
                     return
                 }
-                android.util.Log.w("LanternMediaProxy", "upstream interrupted type=${readFailure?.javaClass?.simpleName ?: "EOF"} bytes=$received expected=$length elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)}")
+                mediaLogger.warning("upstream interrupted type=${readFailure?.javaClass?.simpleName ?: "EOF"} bytes=$received expected=$length elapsedMs=${TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)}")
                 if (!canResume || retries >= 2 || closed || received > length) throw readFailure ?: IOException("incomplete upstream body")
                 retries++
                 retryCheckpoint = received
@@ -247,7 +249,7 @@ internal class MediaProxy(private val upstream: String,
                     next.close()
                     throw IOException("upstream cannot safely resume")
                 }
-                android.util.Log.i("LanternMediaProxy", "upstream resumed bytes=$received attempt=$retries")
+                mediaLogger.info("upstream resumed bytes=$received attempt=$retries")
                 response = next
             }
         } finally {
@@ -312,7 +314,7 @@ internal class MediaProxy(private val upstream: String,
                 prefetchResponse = null
                 response = null // Ownership passes to the foreground request.
             }
-            android.util.Log.i("LanternMediaProxy", "prefetch ready bytes=$count")
+            mediaLogger.info("prefetch ready bytes=$count")
             return count > 0
         } catch (_: IOException) {
             return false

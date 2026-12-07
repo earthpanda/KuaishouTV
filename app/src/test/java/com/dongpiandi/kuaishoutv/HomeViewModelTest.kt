@@ -199,6 +199,7 @@ class HomeViewModelTest {
             )
             var historyCalls = 0
             val api = object : TvContentGateway by unsupportedGateway() {
+                override val localLibrary = false
                 override fun hasSession() = true
                 override suspend fun selfProfile() =
                     UserProfile("User", "", "account", null, 0, 0, 0, 0, "")
