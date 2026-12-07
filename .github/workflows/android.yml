@@ -14,14 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       - name: Fetch current PlaybackSDK source
         run: |
@@ -44,7 +44,9 @@ jobs:
           printf 'PlaybackSDK commit: `%s`\n' "$sdk_commit" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Install Android platform and NDK
-        run: sdkmanager 'platforms;android-37.0' 'platforms;android-35' 'build-tools;35.0.0' 'ndk;29.0.14206865'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-37.0 platforms;android-35 build-tools;35.0.0 ndk;29.0.14206865
 
       - uses: actions/cache@v4
         with:
