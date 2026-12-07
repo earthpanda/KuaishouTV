@@ -1,0 +1,110 @@
+<resources>
+    <style name="LanternCardDuration">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">26pt</item>
+        <item name="android:layout_gravity">bottom|end</item>
+        <item name="android:layout_marginEnd">8pt</item>
+        <item name="android:layout_marginBottom">8pt</item>
+        <item name="android:paddingHorizontal">8pt</item>
+        <item name="android:paddingVertical">2pt</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:background">#CC000000</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textSize">18pt</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:visibility">gone</item>
+    </style>
+    <style name="LanternPlayerAction">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">54pt</item>
+        <item name="android:layout_marginEnd">14pt</item>
+        <item name="android:paddingHorizontal">22pt</item>
+        <item name="android:gravity">center</item>
+        <item name="android:orientation">horizontal</item>
+        <item name="android:baselineAligned">false</item>
+        <item name="android:background">@drawable/lantern_player_action_background</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+    <style name="LanternPlayerActionIcon">
+        <item name="android:layout_width">27pt</item>
+        <item name="android:layout_height">27pt</item>
+        <item name="android:layout_marginEnd">8pt</item>
+        <item name="android:duplicateParentState">true</item>
+        <item name="android:tint">@color/lantern_player_action_text</item>
+        <item name="android:importantForAccessibility">no</item>
+    </style>
+    <style name="LanternPlayerActionLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:duplicateParentState">true</item>
+        <item name="android:textColor">@color/lantern_player_action_text</item>
+        <item name="android:textSize">22pt</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="LanternAction">
+        <item name="android:layout_width">wrap_content</item><item name="android:layout_height">48dp</item>
+        <item name="android:layout_marginEnd">10dp</item><item name="android:paddingHorizontal">20dp</item>
+        <item name="android:gravity">center</item><item name="android:textColor">#FFFFFF</item><item name="android:textSize">16sp</item>
+        <item name="android:background">@drawable/lantern_card_background</item><item name="android:focusable">true</item><item name="android:clickable">true</item>
+    </style>
+    <style name="LanternNav" parent="LanternAction">
+        <item name="android:background">@drawable/lantern_nav_background</item>
+        <item name="android:textColor">@color/lantern_nav_text</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+    <style name="LanternHomeTab">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">52pt</item>
+        <item name="android:paddingHorizontal">26pt</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textSize">25pt</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:background">@drawable/lantern_home_tab_background</item>
+        <item name="android:textColor">@color/lantern_home_tab_text</item>
+        <item name="android:focusable">true</item>
+        <item name="android:clickable">true</item>
+    </style>
+    <style name="LanternPlayerNav" parent="LanternNav">
+        <item name="android:layout_height">40dp</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:paddingHorizontal">18dp</item>
+        <item name="android:focusable">false</item>
+    </style>
+    <style name="LanternAccountTab" parent="LanternHomeTab">
+        <item name="android:layout_height">48pt</item>
+        <item name="android:layout_marginEnd">10pt</item>
+        <item name="android:paddingHorizontal">22pt</item>
+        <item name="android:textSize">24pt</item>
+    </style>
+    <style name="LanternAuthorStat">
+        <item name="android:layout_width">104pt</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">18pt</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="LanternAuthorStatValue">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">33pt</item>
+        <item name="android:gravity">center</item>
+        <item name="android:text">—</item>
+        <item name="android:textColor">@color/lantern_home_foreground</item>
+        <item name="android:textSize">24pt</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+    <style name="LanternAuthorStatLabel">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">22pt</item>
+        <item name="android:gravity">center</item>
+        <item name="android:textColor">@color/lantern_home_foreground</item>
+        <item name="android:textSize">17pt</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:includeFontPadding">false</item>
+    </style>
+</resources>

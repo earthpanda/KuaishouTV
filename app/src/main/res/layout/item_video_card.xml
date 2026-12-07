@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="334.4pt" android:layout_height="236pt"
+    android:focusable="true" android:clickable="true"
+    android:clipChildren="false" android:clipToPadding="false">
+    <com.dongpiandi.kuaishoutv.VideoTile android:id="@+id/tile" android:layout_width="match_parent" android:layout_height="188.1pt"
+        android:background="@drawable/lantern_video_card_placeholder" android:foreground="@drawable/lantern_video_card_border"
+        android:duplicateParentState="true">
+        <ImageView android:id="@+id/cover" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="centerCrop" android:contentDescription="@null" />
+        <TextView android:id="@+id/duration" style="@style/LanternCardDuration" />
+    </com.dongpiandi.kuaishoutv.VideoTile>
+    <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="28pt"
+        android:layout_marginTop="200.1pt" android:singleLine="true" android:ellipsize="end"
+        android:duplicateParentState="true" android:fontFamily="sans-serif-medium" android:textColor="@color/lantern_card_title" android:textSize="21pt" />
+</FrameLayout>

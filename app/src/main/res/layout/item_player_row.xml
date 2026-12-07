@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/text" android:layout_width="match_parent" android:layout_height="66pt" android:layout_marginBottom="10pt" android:background="@drawable/lantern_player_panel_row_background" android:gravity="center_vertical" android:paddingHorizontal="22pt" android:textColor="@color/lantern_player_action_text" android:textSize="23pt" android:singleLine="true" android:ellipsize="end" android:focusable="true" android:clickable="true" />

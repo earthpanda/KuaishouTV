@@ -1,0 +1,5 @@
+<resources>
+    <item name="content_grid_cover_request" type="id" />
+    <item name="content_grid_scroll_behavior" type="id" />
+    <item name="content_grid_prewarm" type="id" />
+</resources>

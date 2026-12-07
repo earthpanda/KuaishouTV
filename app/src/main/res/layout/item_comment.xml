@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
+    android:layout_height="wrap_content" android:layout_marginBottom="10pt" android:orientation="horizontal"
+    android:padding="14pt" android:background="@drawable/lantern_player_panel_row_background" android:focusable="true">
+    <FrameLayout android:layout_width="38pt" android:layout_height="38pt" android:layout_marginEnd="10pt"
+        android:background="@drawable/lantern_player_action_background" android:importantForAccessibility="noHideDescendants">
+        <TextView android:id="@+id/avatar_initial" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:gravity="center" android:includeFontPadding="false" android:textColor="#FFFFFFFF" android:textSize="18pt" />
+        <ImageView android:id="@+id/avatar" android:layout_width="match_parent" android:layout_height="match_parent"
+            android:scaleType="centerCrop" />
+    </FrameLayout>
+    <LinearLayout android:layout_width="0pt" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:duplicateParentState="true">
+        <TextView android:id="@+id/author" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:duplicateParentState="true" android:ellipsize="end" android:maxLines="1"
+            android:textColor="@color/lantern_player_action_text" android:textSize="20pt" android:fontFamily="sans-serif-medium" />
+        <TextView android:id="@+id/content" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="5pt" android:duplicateParentState="true"
+            android:textColor="@color/lantern_player_action_text" android:textSize="20pt" />
+        <TextView android:id="@+id/likes" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6pt" android:alpha="0.72" android:duplicateParentState="true"
+            android:textColor="@color/lantern_player_action_text" android:textSize="17pt" />
+    </LinearLayout>
+</LinearLayout>

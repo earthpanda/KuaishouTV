@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/lantern_home_background" android:orientation="vertical"
+    android:paddingVertical="30pt" android:clipToPadding="false">
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="72pt"
+        android:layout_marginHorizontal="68pt" android:gravity="center_vertical"
+        android:orientation="horizontal">
+        <EditText android:id="@+id/keyword" android:layout_width="0dp" android:layout_height="60pt"
+            android:layout_weight="1" android:background="@drawable/lantern_search_input_background"
+            android:hint="@string/search_hint" android:imeOptions="actionSearch|flagNoExtractUi"
+            android:inputType="text" android:maxLength="120" android:singleLine="true"
+            android:paddingHorizontal="20pt" android:gravity="center_vertical"
+            android:textColor="@color/lantern_home_foreground"
+            android:textColorHint="@color/lantern_home_foreground_muted" android:textSize="25pt"
+            android:nextFocusRight="@id/confirm" android:nextFocusForward="@id/confirm" />
+        <Button android:id="@+id/confirm" style="@style/LanternHomeTab"
+            android:layout_height="60pt" android:layout_marginStart="14pt"
+            android:background="@drawable/lantern_search_background" android:text="@string/search_confirm"
+            android:nextFocusLeft="@id/keyword" android:nextFocusRight="@id/phone_toggle"
+            android:nextFocusForward="@id/phone_toggle" />
+        <Button android:id="@+id/phone_toggle" style="@style/LanternHomeTab"
+            android:layout_height="60pt" android:layout_marginStart="14pt"
+            android:background="@drawable/lantern_search_background" android:text="@string/search_phone_open"
+            android:nextFocusLeft="@id/confirm" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/phone_panel" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginHorizontal="68pt"
+        android:layout_marginTop="14pt" android:gravity="center_vertical" android:orientation="horizontal"
+        android:background="@drawable/lantern_search_background" android:padding="18pt"
+        android:visibility="gone">
+        <ImageView android:id="@+id/phone_qr" android:layout_width="132pt" android:layout_height="132pt"
+            android:layout_marginEnd="22pt" android:contentDescription="@string/search_phone_title"
+            android:scaleType="fitCenter" android:visibility="gone" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:text="@string/search_phone_title" android:textColor="@color/lantern_home_foreground"
+                android:textSize="24pt" android:textStyle="bold" />
+            <TextView android:id="@+id/phone_help" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="6pt"
+                android:textColor="@color/lantern_home_foreground_muted" android:textSize="19pt" />
+            <TextView android:id="@+id/phone_url" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="6pt"
+                android:textColor="@color/lantern_home_foreground"
+                android:textSize="20pt" android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView android:id="@+id/result_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="68pt" android:layout_marginTop="18pt"
+        android:textColor="@color/lantern_home_foreground" android:textSize="24pt"
+        android:textStyle="bold" android:maxLines="2" android:ellipsize="end"
+        android:accessibilityHeading="true" android:visibility="gone" />
+    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="68pt" android:layout_marginTop="6pt"
+        android:textColor="@color/lantern_home_foreground_muted" android:textSize="20pt"
+        android:accessibilityLiveRegion="polite" android:visibility="gone" />
+    <androidx.leanback.widget.VerticalGridView android:id="@+id/list" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:clipChildren="false"
+        android:clipToPadding="false" android:visibility="invisible" />
+</LinearLayout>

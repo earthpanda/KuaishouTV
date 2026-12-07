@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:visibility="gone">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="570pt"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="26pt"
+                android:accessibilityHeading="true"
+                android:text="@string/account_login_title"
+                android:textColor="@color/lantern_home_foreground"
+                android:textSize="42pt"
+                android:textStyle="bold" />
+
+            <LinearLayout style="@style/LanternLoginStepRow">
+                <TextView style="@style/LanternLoginStepNumber" android:text="1" />
+                <TextView style="@style/LanternLoginStepText" android:text="@string/account_login_step_one" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/LanternLoginStepRow">
+                <TextView style="@style/LanternLoginStepNumber" android:text="2" />
+                <TextView style="@style/LanternLoginStepText" android:text="@string/account_login_step_two" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/LanternLoginStepRow">
+                <TextView style="@style/LanternLoginStepNumber" android:text="3" />
+                <TextView style="@style/LanternLoginStepText" android:text="@string/account_login_step_three" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/login_qr_panel"
+            android:layout_width="400pt"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="250pt"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <FrameLayout
+                android:layout_width="match_parent"
+                android:layout_height="400pt"
+                android:background="@drawable/lantern_login_qr_background">
+
+                <ImageView
+                    android:id="@+id/login_qr"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:contentDescription="@string/account_login_qr"
+                    android:padding="54pt"
+                    android:scaleType="fitCenter"
+                    android:visibility="invisible" />
+
+                <ProgressBar
+                    android:id="@+id/login_progress"
+                    android:layout_width="48pt"
+                    android:layout_height="48pt"
+                    android:layout_gravity="center"
+                    android:indeterminateTint="#FF17171A"
+                    android:importantForAccessibility="no" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/login_status"
+                android:layout_width="wrap_content"
+                android:layout_height="52pt"
+                android:layout_marginTop="8pt"
+                android:background="@drawable/lantern_home_tab_background"
+                android:gravity="center"
+                android:nextFocusUp="@id/mine"
+                android:paddingHorizontal="20pt"
+                android:text="@string/account_login_loading"
+                android:textColor="@color/lantern_home_tab_text"
+                android:textSize="22pt" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/login_sms_panel"
+            android:layout_width="400pt"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="250pt"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/login_sms_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:gravity="center"
+                android:text="@string/account_login_sms_title"
+                android:textColor="@color/lantern_home_foreground"
+                android:textSize="24pt" />
+
+            <EditText
+                android:id="@+id/login_sms_code"
+                android:layout_width="match_parent"
+                android:layout_height="64pt"
+                android:layout_marginTop="12pt"
+                android:gravity="center"
+                android:hint="@string/account_login_sms_code"
+                android:imeOptions="actionDone"
+                android:importantForAutofill="no"
+                android:inputType="numberPassword"
+                android:maxLength="8"
+                android:saveEnabled="false"
+                android:singleLine="true"
+                android:textColor="@color/lantern_home_foreground"
+                android:textSize="26pt" />
+
+            <TextView
+                android:id="@+id/login_sms_send"
+                style="@style/LanternHomeTab"
+                android:layout_marginTop="8pt"
+                android:text="@string/account_login_sms_send" />
+
+            <TextView
+                android:id="@+id/login_sms_submit"
+                style="@style/LanternHomeTab"
+                android:text="@string/account_login_sms_submit" />
+
+            <TextView
+                android:id="@+id/login_sms_cancel"
+                style="@style/LanternHomeTab"
+                android:text="@string/account_login_sms_cancel" />
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>
