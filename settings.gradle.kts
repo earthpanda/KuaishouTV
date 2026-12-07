@@ -12,6 +12,15 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "playbackSdkBundled"
+                    url = uri("sdk-maven")
+                }
+            }
+            filter { includeGroup("com.ai.media") }
+        }
         mavenCentral()
         maven("https://maven.aliyun.com/repository/google")
         maven("https://maven.aliyun.com/repository/central")
@@ -22,14 +31,12 @@ dependencyResolutionManagement {
 rootProject.name = "KuaishouTV"
 include(":app")
 
-// Always build the playback SDK from its source checkout. Override the path with
-// -PplaybackSdkDir when the two repositories are not siblings.
+// Use the local source checkout when available; otherwise use the bundled SDK publication.
 val playbackSdkDir = file(providers.gradleProperty("playbackSdkDir").orElse("../PlaybackSDK").get())
-require(playbackSdkDir.resolve("settings.gradle.kts").isFile) {
-    "PlaybackSDK source not found at $playbackSdkDir; set -PplaybackSdkDir to its checkout"
-}
-includeBuild(playbackSdkDir) {
-    dependencySubstitution {
-        substitute(module("com.ai.media:playback-android")).using(project(":android"))
+if (playbackSdkDir.resolve("settings.gradle.kts").isFile) {
+    includeBuild(playbackSdkDir) {
+        dependencySubstitution {
+            substitute(module("com.ai.media:playback-android")).using(project(":android"))
+        }
     }
 }

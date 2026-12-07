@@ -23,45 +23,16 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v5
 
-      - name: Fetch current PlaybackSDK source
-        run: |
-          sdk="$RUNNER_TEMP/PlaybackSDK"
-          if timeout 75s git clone --depth 1 --branch master https://gitee.com/lin-dream/playback-sdk.git "$sdk"; then
-            sdk_commit=$(git -C "$sdk" rev-parse HEAD)
-          else
-            echo "::warning::Gitee checkout failed. Using the published SDK snapshot in GitHub."
-            sdk="$RUNNER_TEMP/PlaybackSDK-mirror"
-            git -C "$GITHUB_WORKSPACE" fetch --depth 1 origin refs/heads/playback-sdk
-            mirror=$(git -C "$GITHUB_WORKSPACE" rev-parse FETCH_HEAD)
-            sdk_commit=$(git -C "$GITHUB_WORKSPACE" log -1 --format=%s "$mirror" | sed -n 's/^PlaybackSDK upstream \([0-9a-f]\{40\}\)$/\1/p')
-            test -n "$sdk_commit"
-            mkdir -p "$sdk"
-            git -C "$GITHUB_WORKSPACE" archive "$mirror" | tar -x -C "$sdk"
-          fi
-          echo "PLAYBACK_SDK_DIR=$sdk" >> "$GITHUB_ENV"
-          echo "PLAYBACK_SDK_LOCK_HASH=$(sha256sum "$sdk/upstream.lock.json" | cut -d ' ' -f 1)" >> "$GITHUB_ENV"
-          echo "PlaybackSDK commit: $sdk_commit"
-          printf 'PlaybackSDK commit: `%s`\n' "$sdk_commit" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Install Android platform and NDK
         uses: android-actions/setup-android@v3
         with:
           packages: platforms;android-37.0 platforms;android-35 build-tools;35.0.0 ndk;29.0.14206865
 
-      - uses: actions/cache@v4
-        with:
-          path: ${{ env.PLAYBACK_SDK_DIR }}/.upstream/*.tar.xz
-          key: playback-gstreamer-${{ env.PLAYBACK_SDK_LOCK_HASH }}
-
-      - name: Prepare PlaybackSDK native dependencies
-        working-directory: ${{ env.PLAYBACK_SDK_DIR }}
-        run: python3 -X utf8 tools/prepare_upstream.py --android --abi arm64 --abi armv7
-
       - name: Build APKs and run unit tests
         run: >
           ./gradlew --no-daemon
           -Pkotlin.compiler.execution.strategy=in-process
-          -PplaybackSdkDir="$PLAYBACK_SDK_DIR"
+          -PplaybackSdkDir="$RUNNER_TEMP/no-playback-sdk"
           :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease
 
       - uses: actions/upload-artifact@v4

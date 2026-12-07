@@ -8,21 +8,13 @@
 
 ## 构建
 
-需要 JDK 17、Android SDK 37 和 35、NDK 29.0.14206865 以及 Python 3。工程默认使用相邻目录 `../PlaybackSDK` 的 [PlaybackSDK 源码](https://gitee.com/lin-dream/playback-sdk)。可用 `-PplaybackSdkDir=<路径>` 指定其他检出目录。
-
-首次构建前，在 PlaybackSDK 目录准备 GStreamer 依赖。
-
-```powershell
-python -X utf8 tools/prepare_upstream.py --android --abi arm64 --abi armv7
-```
-
-在快手 TV 目录执行构建。
+需要 JDK 17、Android SDK 37 和 35，以及 NDK 29.0.14206865。仓库包含构建所需的播放器 SDK。在项目目录执行构建。
 
 ```powershell
 .\gradlew.bat --no-daemon '-Pkotlin.compiler.execution.strategy=in-process' :app:assembleDebug :app:testDebugUnitTest :app:assembleRelease
 ```
 
-APK 位于 `app/build/outputs/apk`。GitHub Actions 优先检出 PlaybackSDK 远端 `master`，并在运行摘要记录实际提交。GitHub runner 无法连接 Gitee 时，使用本仓库 `playback-sdk` 分支保存的已发布源码快照，快照提交标题中记录了上游 SHA。
+APK 位于 `app/build/outputs/apk`。
 
 ## 发布签名
 

@@ -11,7 +11,7 @@
 
 ## Runtime dependencies
 
-以下依赖通过 Gradle/Maven 获取，仓库本身不包含其二进制文件：
+PlaybackSDK 的 Maven 包随仓库提供，相关许可和上游依赖声明包含在 AAR 的 `assets/licenses` 和 `assets/third_party` 中。以下依赖通过 Gradle/Maven 获取：
 
 | Dependency | License |
 | --- | --- |
