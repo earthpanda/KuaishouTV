@@ -101,7 +101,6 @@ fun signingProperties(): ReleaseSigning? {
     val localProperties = Properties()
     if (localFile.isFile) localFile.inputStream().use { localProperties.load(it) }
     val envPath = System.getenv("KUAISHOUTV_KEYSTORE_PROPERTIES")
-        ?: System.getenv("DOUYINTV_KEYSTORE_PROPERTIES")
     val sources = listOfNotNull(
         envPath?.let { rootProject.file(it) },
         rootProject.file("keystore.properties"),

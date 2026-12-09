@@ -3,6 +3,7 @@ package com.dongpiandi.kuaishoutv
 import android.app.Service
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -26,12 +27,19 @@ class LanternHomeContentService : Service() {
     private val launcher by lazy { ComponentName(this, LanternActivity::class.java) }
     private val messenger = Messenger(Handler(Looper.getMainLooper(), ::reply))
 
-    override fun onBind(intent: Intent) = messenger.binder
+    override fun onBind(intent: Intent) = messenger.binder.takeIf { intent.action == BIND_ACTION }
+
+    private fun isHomeCaller(uid: Int): Boolean {
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        return packageManager.queryIntentActivities(homeIntent, PackageManager.MATCH_DEFAULT_ONLY).any {
+            it.activityInfo.applicationInfo.uid == uid
+        }
+    }
 
     private fun reply(request: Message): Boolean {
         val caller = request.replyTo ?: return true
         if (request.what != 1 ||
-            packageManager.getPackagesForUid(request.sendingUid)?.contains("com.gentv.tv") != true ||
+            !isHomeCaller(request.sendingUid) ||
             request.data.getInt("protocolMajor") != 1 ||
             request.data.getString("component")?.let(ComponentName::unflattenFromString) != launcher
         ) return true
@@ -62,5 +70,9 @@ class LanternHomeContentService : Service() {
             // The launcher may have already left the focused row.
         }
         return true
+    }
+
+    private companion object {
+        const val BIND_ACTION = "com.gentv.tv.home.BIND_CONTENT"
     }
 }

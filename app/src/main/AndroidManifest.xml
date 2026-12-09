@@ -13,7 +13,10 @@
         android:required="false" />
 
     <queries>
-        <package android:name="com.gentv.tv" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
     </queries>
 
     <application
