@@ -1,6 +1,7 @@
 package com.dongpiandi.kuaishoutv
 
 import com.dongpiandi.kuaishoutv.network.KUAISHOU_ORIGIN
+import com.dongpiandi.kuaishoutv.network.KUAISHOU_UA
 import okhttp3.Call
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -34,6 +35,7 @@ private const val PREFETCH_PREFIX_BYTES = 2 * 1024 * 1024
 internal fun mediaRequest(url: HttpUrl, method: String = "GET",
     range: String? = null, ifRange: String? = null): Request {
     val builder = Request.Builder().url(url).header("Referer", KUAISHOU_ORIGIN)
+        .header("User-Agent", KUAISHOU_UA)
         .header("Accept-Encoding", "identity")
     if (method == "HEAD") builder.head()
     range?.let { builder.header("Range", it) }
@@ -66,6 +68,8 @@ internal class MediaProxy(private val upstream: String,
     private var prefetchPromoted = false
     private val prefetchDone = CountDownLatch(1)
     val url = "http://127.0.0.1:${server.localPort}/$token"
+    @Volatile var upstreamAuthorizationFailed = false
+        private set
     @Volatile private var closed = false
 
     init {
@@ -145,6 +149,7 @@ internal class MediaProxy(private val upstream: String,
             response.use {
                 val status = it.code
                 if (status !in setOf(200, 206, 416)) {
+                    if (status == 401 || status == 403) upstreamAuthorizationFailed = true
                     mediaLogger.warning("upstream HTTP status=$status")
                     writeError(output, 502); return
                 }

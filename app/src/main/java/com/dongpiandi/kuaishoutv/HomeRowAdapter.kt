@@ -22,31 +22,54 @@ internal class HomeRowAdapter(
         val titleTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         val focusedState = intArrayOf(android.R.attr.state_focused)
     }
-    private data class Row(val index: Int, val cards: List<CardItem>)
+    private data class Row(val cards: List<CardItem>)
 
     private val differ = AsyncListDiffer(this, object : DiffUtil.ItemCallback<Row>() {
-        override fun areItemsTheSame(oldItem: Row, newItem: Row) = oldItem.index == newItem.index
+        override fun areItemsTheSame(oldItem: Row, newItem: Row) = oldItem.cards.first().id == newItem.cards.first().id
         override fun areContentsTheSame(oldItem: Row, newItem: Row) = oldItem == newItem
     })
     private var latest = emptyList<CardItem>()
+    private var listCommitted = true
+    private var afterCommit: (() -> Unit)? = null
     private val precreatedCards = ArrayDeque<Card>()
 
-    fun submit(items: List<CardItem>) {
-        if (latest == items) return
+    fun submit(items: List<CardItem>, onCommitted: (() -> Unit)? = null) {
+        if (onCommitted != null) afterCommit = onCommitted
+        if (latest == items) {
+            if (listCommitted) finishCommit()
+            return
+        }
         latest = items.toList()
-        differ.submitList(latest.chunked(VIDEO_GRID_COLUMNS).mapIndexed { index, cards -> Row(index, cards) })
+        listCommitted = false
+        differ.submitList(latest.chunked(VIDEO_GRID_COLUMNS).map(::Row), ::finishCommit)
+    }
+
+    private fun finishCommit() {
+        listCommitted = true
+        val action = afterCommit
+        afterCommit = null
+        action?.invoke()
+    }
+
+    fun focusedCardId(grid: RecyclerView): String? {
+        val focus = grid.findFocus() ?: return null
+        val holder = grid.findContainingViewHolder(focus) as? Holder ?: return null
+        return holder.cards.firstOrNull { it.root.hasFocus() }?.itemId
     }
 
     internal class Card(
         val root: View,
         val tile: VideoTile,
         private val title: TextView,
+        private val subtitle: TextView,
+        private val liveBadge: TextView,
         private val cover: CardCoverState,
         private val focusRing: Drawable?,
         private val normalTitleColor: Int,
         private val focusedTitleColor: Int,
     ) {
         private var boundItem: CardItem? = null
+        val itemId get() = boundItem?.id
         private var detailsPending = false
         private var showsFocus = false
 
@@ -68,8 +91,19 @@ internal class HomeRowAdapter(
             tile.hideDuration()
             root.contentDescription = null
             cover.prepare(item?.cover)
+            val room = item?.liveRoom
+            liveBadge.visibility = if (room != null) View.VISIBLE else View.GONE
+            subtitle.visibility = if (room != null) View.VISIBLE else View.GONE
+            if (room != null) {
+                // 参照快手TV原版直播卡片：主播名 · N人在线
+                val viewers = room.viewerText.trim()
+                subtitle.text = listOfNotNull(
+                    room.ownerName.trim().takeIf { it.isNotEmpty() },
+                    viewers.takeIf { it.isNotEmpty() }?.let { "$it 人在线" },
+                ).joinToString(" · ")
+            }
             if (item != null) {
-                val nextTitle = item.title.ifBlank { "视频" }
+                val nextTitle = item.title.ifBlank { if (room != null) "直播" else "视频" }
                 if (!TextUtils.equals(title.text, nextTitle)) title.text = nextTitle
             }
         }
@@ -94,6 +128,8 @@ internal class HomeRowAdapter(
             boundItem = null
             detailsPending = false
             tile.hideDuration()
+            liveBadge.visibility = View.GONE
+            subtitle.visibility = View.GONE
             root.contentDescription = null
             setFocusVisual(focused = false, animate = false)
         }
@@ -155,6 +191,29 @@ internal class HomeRowAdapter(
         })
         root.addView(tile, FrameLayout.LayoutParams(match, resources.designPoints(188.1f)))
 
+        // 直播中角标（参照快手TV直播卡片右上角红标）
+        val liveBadge = TextView(context).apply {
+            id = R.id.live_badge
+            text = "直播中"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_PT, 16f)
+            setBackgroundResource(R.drawable.lantern_live_badge)
+            setPadding(
+                resources.designPoints(8f), resources.designPoints(3f),
+                resources.designPoints(8f), resources.designPoints(4f),
+            )
+            visibility = View.GONE
+            isDuplicateParentStateEnabled = true
+        }
+        tile.addView(liveBadge, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END,
+        ).apply {
+            topMargin = resources.designPoints(8f)
+            marginEnd = resources.designPoints(8f)
+        })
+
         val titleColors = context.getColorStateList(R.color.lantern_card_title)
         val title = TextView(context).apply {
             id = R.id.title
@@ -162,13 +221,27 @@ internal class HomeRowAdapter(
             ellipsize = TextUtils.TruncateAt.END
             typeface = titleTypeface
             setTextColor(titleColors.defaultColor)
-            setTextSize(TypedValue.COMPLEX_UNIT_PT, 21f)
+            setTextSize(TypedValue.COMPLEX_UNIT_PT, 20f)
         }
-        root.addView(title, FrameLayout.LayoutParams(match, resources.designPoints(28f)).apply {
-            topMargin = resources.designPoints(200.1f)
+        root.addView(title, FrameLayout.LayoutParams(match, resources.designPoints(26f)).apply {
+            topMargin = resources.designPoints(194f)
         })
+
+        // 副行：主播名 · N人在线（仅直播卡片显示）
+        val subtitle = TextView(context).apply {
+            id = R.id.subtitle
+            setSingleLine(true)
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(context.getColor(R.color.lantern_home_foreground_muted))
+            setTextSize(TypedValue.COMPLEX_UNIT_PT, 15f)
+            visibility = View.GONE
+        }
+        root.addView(subtitle, FrameLayout.LayoutParams(match, resources.designPoints(18f)).apply {
+            topMargin = resources.designPoints(219f)
+        })
+
         return Card(
-            root, tile, title, CardCoverState(cover),
+            root, tile, title, subtitle, liveBadge, CardCoverState(cover),
             context.getDrawable(R.drawable.lantern_video_card_border),
             titleColors.defaultColor, titleColors.getColorForState(focusedState, titleColors.defaultColor),
         ).also { configureCardFocus(root, tile, it::setFocusVisual) }

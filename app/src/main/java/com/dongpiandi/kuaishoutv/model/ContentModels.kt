@@ -1,5 +1,8 @@
 package com.dongpiandi.kuaishoutv.model
 
+import kotlinx.serialization.Serializable
+
+@Serializable
 data class ShortVideo(
     val id: String,
     val description: String,
@@ -79,6 +82,11 @@ data class SearchPage(
     val fallbackAllowed: Boolean = true,
 )
 
+
+data class LiveCategory(val id: String, val name: String)
+
+data class LiveCategoryPage(val rooms: List<LiveRoom>, val nextCursor: String?)
+
 data class UserProfile(
     val nickname: String,
     val uniqueId: String,
@@ -104,11 +112,15 @@ data class LiveRoom(
     val viewerText: String,
 )
 
+data class LiveQuality(val name: String, val bitrateKbps: Long?, val format: String)
+
 data class LivePlayback(
     val roomId: String,
     val streamUrl: String,
     val title: String,
     val ownerName: String,
+    val qualities: List<LiveQuality> = emptyList(),
+    val qualityIndex: Int = 0,
 )
 
 data class LiveRoomPage(

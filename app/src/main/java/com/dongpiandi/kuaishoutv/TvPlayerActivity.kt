@@ -55,8 +55,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.first
 import com.dongpiandi.kuaishoutv.model.DanmakuMessage
+import com.dongpiandi.kuaishoutv.model.LivePlayback
 import com.dongpiandi.kuaishoutv.model.ShortComment
 import com.dongpiandi.kuaishoutv.data.PlaybackPreferences
+import com.dongpiandi.kuaishoutv.data.appendUniqueFeedItems
 
 private const val LIVE_STALL_TIMEOUT_MS = 25_000L
 private const val LIVE_BUFFER_NOTICE_MS = 2_000L
@@ -135,8 +137,13 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
     private var stopWait: StopWait? = null
     private lateinit var playbackPreferences: PlaybackPreferences
     private var speedApplied = false
+    private var selectedLiveCandidate = 0
+    private var livePlayback: LivePlayback? = null
 
-    private fun controlActions(): List<View> = listOf(binding.actionNext, binding.actionComments, binding.actionAuthor, binding.actionDanmaku)
+    private fun controlActions(): List<View> = listOf(
+        binding.actionNext, binding.actionComments, binding.actionAuthor, binding.actionDanmaku,
+        binding.actionLiveRefresh, binding.actionLiveQuality,
+    )
     private var lastFocusedAction: View? = null
 
     private fun retirePlayer(target: AndroidPlayer): StopWait {
@@ -192,6 +199,8 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         binding.actionComments.setOnClickListener { activeItem?.let { handleAction(0, it) } }
         binding.actionAuthor.setOnClickListener { activeItem?.let { handleAction(1, it) } }
         binding.actionDanmaku.setOnClickListener { activeItem?.let { handleAction(8, it) } }
+        binding.actionLiveRefresh.setOnClickListener { binding.root.requestFocus(); startItem() }
+        binding.actionLiveQuality.setOnClickListener { openLiveQuality() }
         binding.settingsHint.setOnClickListener { openActions() }
         binding.commentRetry.setOnClickListener { playbackData.loadComments() }
         lifecycleScope.launch {
@@ -226,6 +235,11 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         val nextCandidate = warmup?.takeIf { it.itemId == item.id }
         val wasWarmed = nextCandidate?.warmed == true
         saveProgress()
+        if (activeItem?.id != item.id) {
+            if (panel == "liveQuality") closePanel()
+            selectedLiveCandidate = 0
+            livePlayback = null
+        }
         if (panel == "comments" && activeItem?.id != item.id) closePanel()
         activeItem = item
         job?.cancel()
@@ -279,7 +293,34 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         CardImageLoader.loadCover(binding.videoCoverImage, item.cover)
         binding.title.text = item.title.ifBlank { "视频" }
         binding.eyebrow.text = item.video?.let { "@${item.author}   赞 ${it.likeCount} · 评论 ${it.commentCount}   ${formatVideoDuration(it.durationMs)}" } ?: "直播 · ${item.author}"
+        // 直播：仿 PureLive 的顶部信息胶囊（头像 + 标题 + 直播中 + 主播·人气），底部只留操作条
+        val liveRoom = item.liveRoom
+        binding.liveInfo.isVisible = liveRoom != null
+        if (liveRoom != null) {
+            binding.liveTitle.text = item.title.ifBlank { liveRoom.ownerName.ifBlank { "快手直播" } }
+            binding.liveSubtitle.text = listOfNotNull(
+                liveRoom.ownerName.trim().takeIf { it.isNotEmpty() },
+                liveRoom.viewerText.trim().takeIf { it.isNotEmpty() }?.let { "🔥 $it" },
+            ).joinToString("   ")
+            CardImageLoader.loadCover(binding.liveAvatar, liveRoom.ownerAvatarUrl)
+            binding.title.visibility = View.GONE
+            binding.eyebrow.visibility = View.GONE
+            binding.progress.visibility = View.GONE
+            binding.time.visibility = View.GONE
+            binding.settingsHint.visibility = View.GONE
+            binding.actionLiveRefresh.visibility = View.VISIBLE
+            (binding.actionNext.getChildAt(1) as? android.widget.TextView)?.text = "换台"
+        } else {
+            binding.title.visibility = View.VISIBLE
+            binding.eyebrow.visibility = View.VISIBLE
+            binding.progress.visibility = View.VISIBLE
+            binding.time.visibility = View.VISIBLE
+            binding.settingsHint.visibility = View.VISIBLE
+            binding.actionLiveRefresh.visibility = View.GONE
+            (binding.actionNext.getChildAt(1) as? android.widget.TextView)?.text = "下一条"
+        }
         binding.actionComments.visibility = View.GONE
+        binding.actionLiveQuality.isVisible = livePlayback?.qualities?.distinct()?.size?.let { it > 1 } == true
         binding.actionDanmaku.visibility = View.GONE
         binding.actionAuthor.visibility = View.GONE
         binding.actionDanmakuLabel.text = if (danmakuEnabled) "弹幕：开" else "弹幕：关"
@@ -303,12 +344,24 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
                 val urls = if (item.live) candidates else nextCandidate?.urls ?: mediaRoutes.order(candidates)
                 android.util.Log.i("LanternPlayback", "source candidates=${urls.size}")
                 var retries = 0
+                val requestedLiveCandidate = selectedLiveCandidate
+                var liveCandidate = requestedLiveCandidate
+                var nextLiveFallback = 0
+                var forceLiveRefresh = false
+                var refreshedOnAuthorizationFailure = false
                 var outputFallback = false
                 var lastPosition = restoreMs
                 while (true) {
                 val mediaUrl = item.liveRoom?.let {
-                    playbackData.resolveLive(it).streamUrl
+                    val resolution = playbackData.resolveLive(it, forceLiveRefresh, liveCandidate)
+                    if (generation != playbackGeneration) return@launch
+                    livePlayback = resolution
+                    binding.actionLiveQuality.isVisible = resolution.qualities.distinct().size > 1
+                    val quality = resolution.qualities.getOrNull(resolution.qualityIndex)
+                    android.util.Log.i("LanternPlayback", "live source quality=${quality?.name} bitrateKbps=${quality?.bitrateKbps} format=${quality?.format}")
+                    resolution.streamUrl
                 } ?: urls.takeIf { it.isNotEmpty() }?.let { it[retries % it.size] } ?: item.url
+                forceLiveRefresh = false
                 val bridge = if (retries == 0 && !outputFallback && item.liveRoom == null && preparedBridge != null) preparedBridge else MediaProxy(mediaUrl)
                 proxy = bridge
                 var created = player ?: AndroidPlayer.create(applicationContext).also {
@@ -439,6 +492,7 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
                     else -> created.state.first(::showState)
                 }
                 val code = rejection?.code ?: failure.failure?.code
+                val liveAuthorizationFailed = item.liveRoom != null && bridge.upstreamAuthorizationFailed
                 if (missingVideo) {
                     searchingForPicture = true
                     showPlaybackNotice(R.string.player_no_video_stream)
@@ -479,11 +533,20 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
                     changeVideo(1, showEndControls = false)
                     break
                 }
-                if (!searchingForPicture && (code != PlaybackErrorCode.SOURCE_IO || retries >= 2)) {
+                if (!searchingForPicture && ((!liveAuthorizationFailed && code != PlaybackErrorCode.SOURCE_IO) || retries >= 2)) {
                     if (item.live) finishFailedLive(generation)
                     break
                 }
                 retries++
+                if (item.liveRoom != null) {
+                    forceLiveRefresh = liveAuthorizationFailed
+                    if (liveAuthorizationFailed && !refreshedOnAuthorizationFailure) {
+                        refreshedOnAuthorizationFailure = true
+                    } else {
+                        if (nextLiveFallback == requestedLiveCandidate) nextLiveFallback++
+                        liveCandidate = nextLiveFallback++
+                    }
+                }
                 speedApplied = false
                 if (item.live) {
                     setControls(false)
@@ -737,8 +800,14 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
     }
     private fun renderQueuePage(page: HomePageState) {
         if (page.cards === items) return finishPendingAdvance(page)
-        if (page.cards.getOrNull(itemIndex)?.id != items.getOrNull(itemIndex)?.id) return
-        items = page.cards
+        val currentId = items.getOrNull(itemIndex)?.id ?: return
+        items = if (page.section == HomeSection.RECOMMEND) {
+            if (page.cards.none { it.id == currentId }) return finishPendingAdvance(page)
+            appendUniqueFeedItems(items, page.cards) { it.id }
+        } else {
+            if (page.cards.getOrNull(itemIndex)?.id != currentId) return
+            page.cards
+        }
         playbackData.items = items
         if (warmup == null && itemIndex + 1 < items.size && snapshot.phase == PlaybackPhase.PLAYING) {
             scheduleNextWarmup(playbackGeneration)
@@ -765,6 +834,8 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
     private fun setControls(visible: Boolean) {
         if (!visible && binding.bottomControls.hasFocus()) binding.root.requestFocus()
         binding.bottomControls.isVisible = visible
+        // 直播信息胶囊跟随控制层（PureLive 的行为：无控制层时画面纯净）
+        binding.liveInfo.isVisible = visible && activeItem?.liveRoom != null
         scheduleControlsHide(restart = true)
     }
 
@@ -863,8 +934,40 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         else binding.panelList.adapter = RowAdapter(rows, select, isSettings = true)
         focusPanelRow(settingsPosition.coerceIn(rows.indices))
     }
-    private fun openChoices(title: String, options: List<String>, current: Int, onSelect: (Int) -> Unit) {
-        panel = "choices"
+
+    private fun openLiveQuality() {
+        val playback = livePlayback?.takeIf { it.roomId == activeItem?.liveRoom?.id } ?: return
+        val choices = playback.qualities.withIndex().distinctBy { it.value }
+        if (choices.size < 2) return
+        val current = playback.qualities.getOrNull(playback.qualityIndex)
+        val selected = choices.indexOfFirst { it.value == current }
+        val labels = choices.map { (_, quality) ->
+            listOfNotNull(
+                quality.name,
+                quality.bitrateKbps?.let { "$it kbps" },
+                quality.format,
+            ).joinToString(" · ")
+        }
+        showPanel("liveQuality")
+        openChoices("直播清晰度", labels, selected, panelName = "liveQuality") { index ->
+            val choice = choices[index]
+            closePanel()
+            selectedLiveCandidate = choice.index
+            if (choice.value != current) {
+                android.util.Log.i("LanternPlayback", "live quality selected index=${choice.index}")
+                startItem()
+            }
+        }
+    }
+
+    private fun openChoices(
+        title: String,
+        options: List<String>,
+        current: Int,
+        panelName: String = "choices",
+        onSelect: (Int) -> Unit,
+    ) {
+        panel = panelName
         binding.panelTitle.text = title
         binding.panelList.adapter = RowAdapter(options.mapIndexed { index, label -> if (index == current) "$label  ✓" else label }, onSelect)
         val selected = current.coerceIn(0, options.lastIndex)

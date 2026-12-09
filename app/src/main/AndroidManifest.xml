@@ -52,9 +52,13 @@
 
         <activity android:name=".TvPlayerActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".AuthorActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".FollowActivity" android:exported="false" android:screenOrientation="landscape" />
+        <activity android:name=".WebLoginActivity" android:exported="true" android:screenOrientation="landscape" />
+        <activity android:name=".LoginActivity" android:exported="true" android:screenOrientation="landscape" />
         <activity android:name=".SearchActivity" android:enabled="@bool/lantern_search_enabled"
             android:exported="false" android:screenOrientation="landscape"
             android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
     </application>
 
 </manifest>
+

@@ -39,7 +39,8 @@ internal class PlaybackDataViewModel(
     suspend fun resumePosition(video: ShortVideo): Long =
         maxOf(api.localProgress(video.id)?.positionMs ?: 0L, video.remoteProgressMs)
 
-    suspend fun resolveLive(room: LiveRoom) = api.resolveLive(room)
+    suspend fun resolveLive(room: LiveRoom, forceRefresh: Boolean, candidateIndex: Int) =
+        api.resolveLive(room, forceRefresh, candidateIndex)
 
     fun openComments(videoId: String) {
         closeComments()

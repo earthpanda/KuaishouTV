@@ -8,6 +8,7 @@
         <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent" android:layout_gravity="center" android:orientation="horizontal" android:gravity="center">
             <TextView android:id="@+id/live" style="@style/LanternHomeTab" android:text="直播" />
             <TextView android:id="@+id/recommend" style="@style/LanternHomeTab" android:layout_marginStart="20pt" android:text="推荐" />
+            <TextView android:id="@+id/follow" style="@style/LanternHomeTab" android:layout_marginStart="20pt" android:text="关注" />
             <TextView android:id="@+id/mine" style="@style/LanternHomeTab" android:layout_marginStart="20pt" android:text="我的" />
         </LinearLayout>
         <ImageView android:id="@+id/search" android:layout_width="72pt" android:layout_height="72pt"
@@ -15,6 +16,14 @@
             android:background="@drawable/lantern_search_background" android:src="@drawable/lantern_search_icon"
             android:tint="@color/lantern_home_tab_text" android:contentDescription="搜索" />
     </FrameLayout>
+    <HorizontalScrollView android:id="@+id/live_category_strip"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginBottom="16pt" android:scrollbars="none"
+        android:focusable="false" android:visibility="gone">
+        <LinearLayout android:id="@+id/live_category_items"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
     <LinearLayout android:id="@+id/account_tabs" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
         <LinearLayout android:layout_width="match_parent" android:layout_height="136dp" android:orientation="horizontal" android:gravity="center_vertical">
             <ImageView android:id="@+id/account_avatar" android:layout_width="76dp" android:layout_height="76dp" android:layout_marginEnd="22dp" android:scaleType="centerCrop" android:contentDescription="@null" />
@@ -29,6 +38,7 @@
             <TextView android:id="@+id/favorites" style="@style/LanternAccountTab" android:text="收藏" />
             <TextView android:id="@+id/history" style="@style/LanternAccountTab"
                 android:nextFocusRight="@id/account_logout" android:text="最近观看" />
+            <TextView android:id="@+id/account_sign_in" style="@style/LanternAccountTab" android:text="扫码登录" />
             <Space android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
             <TextView android:id="@+id/account_logout" style="@style/LanternAccountTab"
                 android:layout_marginEnd="0pt" android:layout_marginStart="14pt"
@@ -46,6 +56,8 @@
             android:visibility="gone" />
         <TextView android:id="@+id/account_retry" style="@style/LanternHomeTab" android:layout_gravity="center"
             android:nextFocusUp="@id/mine" android:text="@string/account_profile_retry" android:visibility="gone" />
+        <TextView android:id="@+id/feed_retry" style="@style/LanternHomeTab" android:layout_gravity="center"
+            android:gravity="center" android:maxLines="3" android:visibility="gone" />
         <TextView android:id="@+id/account_empty" android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_gravity="center" android:text="@string/account_empty"
             android:textColor="@color/lantern_home_foreground_muted" android:textSize="23pt" android:visibility="gone" />
@@ -53,4 +65,17 @@
             android:layout_marginEnd="0pt" android:background="@drawable/lantern_search_background"
             android:text="@string/account_watch_recommendations" android:visibility="gone" />
     </FrameLayout>
+    <LinearLayout android:id="@+id/recommendation_footer"
+        android:layout_width="match_parent" android:layout_height="48pt"
+        android:orientation="horizontal" android:gravity="end|center_vertical"
+        android:visibility="gone">
+        <TextView android:id="@+id/recommendation_page_status"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginEnd="20pt"
+            android:textColor="@color/lantern_home_foreground_muted" android:textSize="18pt"
+            android:accessibilityLiveRegion="polite" />
+        <TextView android:id="@+id/recommendation_action" style="@style/LanternAccountTab"
+            android:layout_marginEnd="0pt" android:background="@drawable/lantern_search_background"
+            android:text="刷新推荐" />
+    </LinearLayout>
 </LinearLayout>

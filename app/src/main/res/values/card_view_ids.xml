@@ -2,4 +2,6 @@
     <item name="content_grid_cover_request" type="id" />
     <item name="content_grid_scroll_behavior" type="id" />
     <item name="content_grid_prewarm" type="id" />
+    <item name="live_badge" type="id" />
+    <item name="subtitle" type="id" />
 </resources>

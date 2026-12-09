@@ -52,6 +52,13 @@
                     <ImageView style="@style/LanternPlayerActionIcon" android:src="@drawable/ic_player_danmaku" />
                     <TextView android:id="@+id/action_danmaku_label" style="@style/LanternPlayerActionLabel" android:text="弹幕：关" />
                 </LinearLayout>
+                <LinearLayout android:id="@+id/action_live_refresh" style="@style/LanternPlayerAction" android:visibility="gone">
+                    <ImageView style="@style/LanternPlayerActionIcon" android:src="@drawable/ic_player_next" />
+                    <TextView style="@style/LanternPlayerActionLabel" android:text="刷新" />
+                </LinearLayout>
+                <LinearLayout android:id="@+id/action_live_quality" style="@style/LanternPlayerAction" android:visibility="gone">
+                    <TextView style="@style/LanternPlayerActionLabel" android:text="清晰度" />
+                </LinearLayout>
             </LinearLayout>
             <TextView android:id="@+id/settings_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:layout_marginStart="24pt" android:layout_marginEnd="28pt" android:singleLine="true"
@@ -60,6 +67,31 @@
         </LinearLayout>
     </LinearLayout>
     <TextView android:id="@+id/danmaku" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_gravity="top|end" android:layout_marginTop="90dp" android:textColor="#FFFFFF" android:shadowColor="#FF000000" android:shadowDx="1" android:shadowDy="1" android:shadowRadius="4" android:textSize="22sp" android:visibility="gone" />
+    <!-- 仿 PureLive 的直播信息胶囊：左上角，随控制层一起显隐 -->
+    <LinearLayout android:id="@+id/live_info" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:layout_gravity="top|start" android:layout_marginStart="76pt" android:layout_marginTop="42pt"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:background="@drawable/lantern_live_info_capsule"
+        android:paddingStart="14pt" android:paddingEnd="18pt" android:paddingTop="10pt" android:paddingBottom="10pt"
+        android:visibility="gone">
+        <ImageView android:id="@+id/live_avatar" android:layout_width="72pt" android:layout_height="72pt"
+            android:layout_marginEnd="14pt" android:background="@drawable/lantern_live_avatar_bg"
+            android:scaleType="centerCrop" android:contentDescription="@null" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView android:id="@+id/live_title" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:maxWidth="900pt" android:singleLine="true" android:ellipsize="end"
+                    android:textColor="#FFFFFF" android:textSize="28pt" android:textStyle="bold" />
+                <TextView android:id="@+id/live_badge" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:layout_marginStart="12pt" android:background="@drawable/lantern_live_badge"
+                    android:paddingStart="10pt" android:paddingEnd="10pt" android:paddingTop="3pt" android:paddingBottom="4pt"
+                    android:text="直播中" android:textColor="#FFFFFF" android:textSize="16pt" />
+            </LinearLayout>
+            <TextView android:id="@+id/live_subtitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginTop="6pt" android:singleLine="true" android:ellipsize="end"
+                android:textColor="#CCFFFFFF" android:textSize="20pt" />
+        </LinearLayout>
+    </LinearLayout>
     <LinearLayout android:id="@+id/panel" android:layout_width="400pt" android:layout_height="match_parent" android:layout_gravity="end" android:background="#E5101010" android:orientation="vertical" android:paddingStart="26pt" android:paddingEnd="56pt" android:paddingTop="70pt" android:paddingBottom="36pt" android:focusableInTouchMode="true" android:visibility="gone">
         <TextView android:id="@+id/panel_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="26pt" android:textColor="#FFFFFF" />
         <FrameLayout android:layout_width="match_parent" android:layout_height="0pt" android:layout_weight="1" android:layout_marginTop="18pt">

@@ -3,6 +3,8 @@ package com.dongpiandi.kuaishoutv.contract
 import com.dongpiandi.kuaishoutv.model.CollectionPage
 import com.dongpiandi.kuaishoutv.model.CommentPage
 import com.dongpiandi.kuaishoutv.model.DanmakuMessage
+import com.dongpiandi.kuaishoutv.model.LiveCategory
+import com.dongpiandi.kuaishoutv.model.LiveCategoryPage
 import com.dongpiandi.kuaishoutv.model.LivePlayback
 import com.dongpiandi.kuaishoutv.model.LiveRoom
 import com.dongpiandi.kuaishoutv.model.LiveRoomPage
@@ -18,6 +20,9 @@ interface TvContentGateway {
     fun hasSession(): Boolean
     suspend fun rememberVideo(video: ShortVideo) = Unit
     suspend fun recommendations(page: Int): List<ShortVideo>
+    suspend fun publicRecommendations(): List<ShortVideo> = emptyList()
+    suspend fun cachedRecommendations(): List<ShortVideo> = emptyList()
+    suspend fun saveRecommendations(videos: List<ShortVideo>) = Unit
     suspend fun search(keyword: String, cursor: Long = 0, searchId: String = "", backtrace: String = ""): SearchPage
     suspend fun selfProfile(): UserProfile
     suspend fun authorProfile(authorSecUid: String): UserProfile
@@ -37,7 +42,12 @@ interface TvContentGateway {
     /** Offset belongs to this listing; unsupported implementations expose one page only. */
     suspend fun liveRoomsPage(offset: Long = 0): LiveRoomPage =
         if (offset == 0L) LiveRoomPage(liveRooms(), 0, false) else LiveRoomPage(emptyList(), offset, false)
+    suspend fun liveCategories(): List<LiveCategory> = emptyList()
+    suspend fun liveCategoryRooms(gameId: String, cursor: String?): LiveCategoryPage =
+        LiveCategoryPage(emptyList(), null)
     suspend fun resolveLive(room: LiveRoom): LivePlayback
+    suspend fun resolveLive(room: LiveRoom, forceRefresh: Boolean, candidateIndex: Int): LivePlayback =
+        resolveLive(room)
     suspend fun setFavorite(videoId: String, favorite: Boolean)
     suspend fun setWatchLater(videoId: String, add: Boolean)
     suspend fun setFollow(authorUid: String, authorSecUid: String, follow: Boolean): Boolean
