@@ -2,7 +2,7 @@
 
 本项目仅供学习与技术交流。
 
-基于 LanternTV 的 Android TV 工程，沿用遥控器焦点、推荐网格和 PlaybackSDK 播放器。推荐读取快手游客视频。“我的”显示本机观看记录，并支持续播。已保存的视频地址可能随上游过期。
+快手 TV 是面向 Android TV 的视频应用，支持遥控器操作，使用网格展示推荐视频。推荐读取快手游客视频。“我的”显示本机观看记录，并支持续播。已保存的视频地址可能随上游过期。
 
 快手扫码登录、账号同步、搜索、直播、作者页、评论及弹幕等待数据源接入。
 
@@ -18,6 +18,6 @@ APK 位于 `app/build/outputs/apk`。
 
 ## 发布签名
 
-设置 `KUAISHOUTV_KEYSTORE_PROPERTIES` 指向 LanternTV 使用的签名属性文件，也可沿用 `DOUYINTV_KEYSTORE_PROPERTIES`，或在本机 `local.properties` 中设置 `releaseSigningProperties` 指向同一文件。相对密钥路径以签名属性文件目录为准。CI 生成未签名的 Release APK。
+将 `KUAISHOUTV_KEYSTORE_PROPERTIES` 指向本应用的签名属性文件，或在本机 `local.properties` 中通过 `releaseSigningProperties` 指定该文件。相对密钥路径以签名属性文件所在目录为准。CI 生成未签名的 Release APK。
 
-可用 `apksigner verify --print-certs` 核对 APK 证书。LanternTV 0.3.13 发布包的证书 SHA-256 为 `5bdc5b65c2f5261bfd30e3bbb50f238be2dbda77140152681988ec3945648aad`。
+发布前用 `apksigner verify --print-certs` 核对 APK 证书。覆盖升级包应沿用本应用已发布版本的签名。
