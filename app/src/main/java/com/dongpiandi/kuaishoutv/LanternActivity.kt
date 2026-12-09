@@ -53,6 +53,8 @@ class LanternActivity : DesignPointsActivity() {
     private var pendingShortcutPlayback: Section? = null
     private var pendingAccountWatchFocus: Section? = null
     private var nextAutoLoadMs = 0L
+    private var nextRecommendationAutoLoadMs = 0L
+    private var pendingRecommendationGridEntry = false
     private var recommendationFirstId: String? = null
     private var recommendationFocusId: String? = null
     private var recommendationFooterTailId: String? = null
@@ -139,6 +141,12 @@ class LanternActivity : DesignPointsActivity() {
         if (!recommendationSelected) return false
         val page = homeViewModel.state.value
         val focus = currentFocus
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN &&
+            focus === binding.recommend && page.loading && page.cards.isEmpty()
+        ) {
+            pendingRecommendationGridEntry = true
+            return true
+        }
         if (event.action == KeyEvent.ACTION_DOWN && binding.recommendationFooter.isShown) {
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && focus === binding.recommendationAction) {
                 val tail = page.cards.indexOfLast { it.id == recommendationFooterTailId }
@@ -203,31 +211,53 @@ class LanternActivity : DesignPointsActivity() {
 
     private fun dispatchLiveCategoryDirection(event: KeyEvent): Boolean {
         if (event.action != KeyEvent.ACTION_DOWN || !binding.liveCategoryStrip.isShown) return false
-        val focused = currentFocus as? TextView ?: return false
+        val focused = currentFocus
         val row = binding.liveCategoryItems
         if (focused === binding.live && event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            return liveCategoryChips[liveCategoryId]?.requestFocus() == true
+            return focusLiveCategory()
         }
-        if (focused.parent !== row) return false
+        if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && binding.feedRetry.hasFocus()) {
+            return focusLiveCategory()
+        }
+        if (focused !is TextView || focused.parent !== row) return false
         val target = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> row.findViewById<View>(focused.nextFocusLeftId)
             KeyEvent.KEYCODE_DPAD_RIGHT -> row.findViewById<View>(focused.nextFocusRightId)
             KeyEvent.KEYCODE_DPAD_UP -> binding.live
-            KeyEvent.KEYCODE_DPAD_DOWN -> binding.liveList
+            KeyEvent.KEYCODE_DPAD_DOWN -> if (binding.feedRetry.isShown) binding.feedRetry else binding.liveList
             else -> return false
         }
         // HorizontalScrollView can otherwise run its own arrow-key focus search.
-        if (target != null && target !== focused && target.requestFocus() && event.repeatCount == 0) {
-            val label = (target as? TextView)?.text ?: "房间列表"
-            android.util.Log.d("LanternCategoryFocus", "${focused.text} -> $label")
+        if (target != null && target !== focused && target.requestFocus()) {
+            if (target.parent === row) target.performClick()
+            logLiveCategoryFocus(focused, target)
         }
         return true
+    }
+
+    private fun focusLiveCategory(): Boolean {
+        val preferred = liveCategoryChips[liveCategoryId]
+        val fallback = liveCategoryChips.values.firstOrNull()
+        val previous = currentFocus
+        val target = when {
+            preferred?.requestFocus() == true -> preferred
+            fallback !== preferred && fallback?.requestFocus() == true -> fallback
+            else -> return false
+        }
+        logLiveCategoryFocus(previous, target)
+        return true
+    }
+
+    private fun logLiveCategoryFocus(from: View?, to: View) {
+        val source = (from as? TextView)?.text ?: "房间列表"
+        val destination = (to as? TextView)?.text ?: "房间列表"
+        android.util.Log.d("LanternCategoryFocus", "$source -> $destination")
     }
 
     private fun returnFocusAboveList(): Boolean {
         if (showAccountTabs) return focusAccountSection() || binding.mine.requestFocus()
         if (section == Section.LIVE && binding.liveCategoryStrip.isShown) {
-            if (liveCategoryChips[liveCategoryId]?.requestFocus() == true) return true
+            if (focusLiveCategory()) return true
         }
         val anchor = listEntryAnchors[section]
         if (anchor != null && anchor.isShown && anchor.requestFocus()) return true
@@ -313,8 +343,8 @@ class LanternActivity : DesignPointsActivity() {
             }
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                 if (recyclerView !== activeGrid) return
+                if (dy > 0) requestMoreFromList(lastVisibleRow(recyclerView))
                 if (recommendationSelected && dy != 0) scheduleRecommendationScrollIdle()
-                else if (dy > 0) requestMoreFromList(lastVisibleRow(recyclerView))
             }
         }
         binding.list.addOnScrollListener(paginationListener)
@@ -537,10 +567,8 @@ class LanternActivity : DesignPointsActivity() {
 
     private fun renderLiveCategories(categories: List<LiveCategory>) {
         val row = binding.liveCategoryItems
-        val focusedChip = liveCategoryChips.entries.firstOrNull { it.value.hasFocus() }
-        row.removeAllViews()
-        liveCategoryChips.clear()
         fun addChip(gameId: String?, title: String) {
+            if (gameId in liveCategoryChips) return
             val chip = layoutInflater.inflate(R.layout.item_live_category, row, false) as TextView
             chip.id = View.generateViewId()
             chip.text = title
@@ -558,7 +586,7 @@ class LanternActivity : DesignPointsActivity() {
             liveCategoryChips[gameId] = chip
         }
         addChip(null, "热门")
-        categories.forEach { addChip(it.id, it.name) }
+        categories.take(LIVE_CATEGORY_COUNT - 1).forEach { addChip(it.id, it.name) }
         val chips = liveCategoryChips.values.toList()
         chips.forEachIndexed { i, chip ->
             chip.nextFocusLeftId = chips[(i + chips.lastIndex) % chips.size].id
@@ -567,9 +595,6 @@ class LanternActivity : DesignPointsActivity() {
             chip.nextFocusDownId = binding.liveList.id
         }
         updateLiveCategorySelection()
-        if (focusedChip != null) {
-            (liveCategoryChips[focusedChip.key] ?: liveCategoryChips[liveCategoryId])?.requestFocus()
-        }
     }
 
     private fun updateLiveCategorySelection() {
@@ -737,9 +762,15 @@ class LanternActivity : DesignPointsActivity() {
         if (page.section != section || !page.hasMore || page.cards.isEmpty() || lastRow < 0) return
         val lastCard = ((lastRow + 1) * VIDEO_GRID_COLUMNS - 1).coerceAtMost(page.cards.lastIndex)
         if (page.section == Section.RECOMMEND) {
-            if (page.error == null && !page.recommendationRefreshing &&
-                page.cards.lastIndex / VIDEO_GRID_COLUMNS - lastRow < 3
-            ) homeViewModel.requestMore(lastCard)
+            val totalRows = page.cards.lastIndex / VIDEO_GRID_COLUMNS + 1
+            if (page.error != null || page.recommendationRefreshing || lastRow < totalRows - 3) return
+            if (!page.loading) {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now < nextRecommendationAutoLoadMs) return
+                nextRecommendationAutoLoadMs = now + 500L
+                android.util.Log.i("KuaishouFeed", "reco prefetch row=${lastRow + 1} totalRows=$totalRows")
+            }
+            homeViewModel.requestMore(lastCard)
             return
         }
         if (lastCard < page.cards.size - VIDEO_GRID_COLUMNS * 2) return
@@ -763,6 +794,10 @@ class LanternActivity : DesignPointsActivity() {
         }
         adapter.submit(page.cards) {
             if (!recommendationSelected) return@submit
+            if (pendingRecommendationGridEntry && first != null) {
+                pendingRecommendationGridEntry = false
+                if (binding.recommend.hasFocus()) restoreRecommendationPosition(page, first)
+            }
             if (refreshed) {
                 awaitedRecommendationRefresh = null
                 retryExplicitRecommendationRefresh = false
@@ -803,6 +838,7 @@ class LanternActivity : DesignPointsActivity() {
     }
 
     private fun renderPage(page: HomePageState) {
+        if (page.section != Section.RECOMMEND || page.error != null) pendingRecommendationGridEntry = false
         if (openingRecommendations && page.section == Section.RECOMMEND) {
             if (page.cards.isNotEmpty()) {
                 openingRecommendations = false
@@ -889,6 +925,7 @@ class LanternActivity : DesignPointsActivity() {
     }
 
     private companion object {
+        const val LIVE_CATEGORY_COUNT = 12
         val recommendationOkKeys = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
     }
 }

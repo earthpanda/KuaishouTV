@@ -91,3 +91,26 @@ adb -s 10.192.34.202:5555 logcat -d -v time KuaishouFeed:I LanternHttpTiming:I A
 
 - `FollowActivity.kt` 全屏打开官网 `/follow`，遇到官网 404 时尝试 `/myFollow`。沿用盒子 WebView 会话与遥控操作。方向键上下翻屏，OK 点击，返回退出。主页面加载失败时显示独立的「重试」按钮并移入焦点。
 - 使用 `.\gradlew.bat --no-daemon --offline :app:assembleDebug` 得到 `BUILD SUCCESSFUL`。本版构建与安装已完成，登录后浏览仍待盒子复测。[构建日志](../../03-test/logs/codex-0.1.4-build.txt)
+
+## 0.1.5 关注网页入口
+
+- `FollowActivity.kt` 保留测试侧确认的 `/myFollow` 作为首地址。`/follow` 在盒子上跳至 `/404`。沿用可聚焦的重试按钮和遥控操作。
+- 测试侧在 DBBOX5C 观察到 `loaded path=/myFollow`，未登录时官网显示登录按钮。本机 `.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 56s`。[盒子截图](../../03-test/verify-codex/A_follow_myFollow.png) · [构建日志](../../03-test/logs/codex-0.1.5-build.txt)
+
+## 0.1.6 直播站本人资料
+
+- `KuaishouLogin.kt` 优先向直播站 `POST /live_api/baseuser/userinfo` 获取本人 `ownerInfo`。用服务器返回的身份字段确认会话，昵称、头像和快手号兼容多种字段名。已有登录身份时，拒绝不同身份的资料。`/rest/v/profile/get` 只在有 www 会话且直播资料未验证时回退。`LanternActivity.kt` 未登录仍显示「扫码登录」入口。
+- `.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 33s`。先前的登录态已记录 `live profile HTTP=200 ownerFields=[uid, nickname, avatar]`，本次登录态真机回归待已有会话可用时复测。[历史真机日志](../../03-test/logs/codex-tv-C.txt) · [本版构建日志](../../03-test/logs/codex-0.1.6-build.txt)
+- 匿名 POST `{}` 实测为 HTTP 200，`ownerInfo` 无身份、昵称和头像，`kshellBalance.result=6001`，提示「当前登录失效，请重新登录。」App 在未登录时显示「扫码登录」。[匿名响应](../../03-test/logs/codex-0.1.6-profile-anonymous.txt)
+
+## 0.1.7 直播分类焦点
+
+- `item_live_category.xml` 明确允许 chip 在遥控和触摸模式取焦点。`LanternActivity.kt` 先创建并保留「热门」，异步追加其余 chip。直播标签下键优先已选分类，缺项时回第一个 chip。左、右循环并加载目标分类，上键回标签，下键进房间列表。
+- `HomeViewModel.kt` 使用 `KuaishouLive` 记录分类名称、分页序号和房间数。DBBOX5C 的 `uiautomator dump` 在直播标签按下后返回 `focused=热门`。12 次右键绕回热门，11 个具体分类均返回 `page=1 rooms=20`。随后左键回原神，上键回直播标签，下键两次进入房间列表。
+- `.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 28s`，`adb install -r -g -t` 返回 `Success`。[焦点截图](../../03-test/shots/codex-0.1.7-category-focus.png) · [焦点与房间日志](../../03-test/logs/codex-0.1.7-category-focus.txt) · [构建日志](../../03-test/logs/codex-0.1.7-build.txt)
+
+## 0.1.8 冷启动连按推荐分页
+
+- `LanternActivity.kt` 根据可见行和焦点行直接预取倒数三行，并限制自动请求的触发间隔至少 500ms。原有的 300ms 滚动空闲检查继续作为补偿。首批还在加载时先记住下键，20 条卡片提交后把焦点送入卡片网格。请求仍由 `HomeViewModel.kt` 合并在途分页触发。
+- 将设备私有目录内的 `shared_prefs/kuaishou_tv_recommendation.xml` 移到 `cache/`，保留设备登录与观看记录。启动后运行 `adb -s 10.192.34.202:5555 shell 'i=0; while [ $i -lt 40 ]; do input keyevent 20; sleep 0.17; i=$((i+1)); done'`。`sleep` 为 170ms，另有设备执行每条 `input` 的开销。
+- DBBOX5C 录得 `recommend startup source=network total=20 elapsed=3391ms`、`reco prefetch row=6 totalRows=8`，以及 `reco page=2` 至 `reco page=20`，末次 `total=403`。`.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 54s`，`adb install -r -g -t` 返回 `Success`。[连按截图](../../03-test/shots/codex-0.1.8-reco-cold-40.png) · [分页日志](../../03-test/logs/codex-0.1.8-reco-cold-40.txt) · [构建日志](../../03-test/logs/codex-0.1.8-build.txt)

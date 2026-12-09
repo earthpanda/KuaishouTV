@@ -207,7 +207,7 @@ internal class KuaishouLogin(context: Context) {
         if (!hasSession()) throw ContentSessionExpiredException()
         val webUserId = KuaishouSession.wwwCookies()["userId"]
         val liveUserId = KuaishouSession.cookiesAt("${KuaishouLoginSite.LIVE.origin}/")["userId"]
-        val liveProfile = fetchLiveProfile(webUserId ?: liveUserId.orEmpty())
+        val liveProfile = fetchLiveProfile(webUserId ?: liveUserId)
         val directProfile = if ("uid" in liveProfile || !KuaishouSession.hasWwwLogin()) {
             liveProfile
         } else {
@@ -257,9 +257,9 @@ internal class KuaishouLogin(context: Context) {
         }
     }
 
-    private suspend fun fetchLiveProfile(userId: String): Map<String, String> {
+    private suspend fun fetchLiveProfile(expectedUserId: String?): Map<String, String> {
         val origin = KuaishouLoginSite.LIVE.origin
-        if (userId.isBlank() || KuaishouSession.cookiesAt("$origin/")["userId"] != userId) return emptyMap()
+        if (!KuaishouSession.hasLiveLogin()) return emptyMap()
         val request = Request.Builder().url("$origin/live_api/baseuser/userinfo")
             .header("User-Agent", KUAISHOU_UA)
             .header("Referer", "$origin/")
@@ -272,8 +272,10 @@ internal class KuaishouLogin(context: Context) {
                     runCatching { Json.parseToJsonElement(response.body?.string().orEmpty()) as? JsonObject }.getOrNull()
                 } else null
                 val owner = (json?.get("data") as? JsonObject)?.get("ownerInfo") as? JsonObject
-                val values = owner?.takeIf { !it.field("id").isNullOrBlank() }?.let(::profileFields).orEmpty()
-                Log.i(TAG, "live profile HTTP=${response.code} ownerFields=${values.keys}")
+                val fields = owner?.let(::profileFields).orEmpty()
+                val verified = fields["uid"]?.let { expectedUserId == null || it == expectedUserId } == true
+                val values = if (verified) fields else emptyMap()
+                Log.i(TAG, "live profile HTTP=${response.code} wwwLogin=${KuaishouSession.hasWwwLogin()} profile=$verified ownerFields=${values.keys}")
                 values
             }
         } catch (error: IOException) {
@@ -285,7 +287,7 @@ internal class KuaishouLogin(context: Context) {
     private fun profileFields(user: JsonObject): Map<String, String> = buildMap {
         fun first(vararg names: String) = names.firstNotNullOfOrNull { user.field(it)?.takeIf(String::isNotBlank) }
         first("userId", "user_id", "id", "uid")?.let { put("uid", it) }
-        first("userDefineId", "kwaiId", "eid")?.let { put("number", it) }
+        first("userDefineId", "kwaiId", "kuaishouId", "eid")?.let { put("number", it) }
         first("userName", "user_name", "nickname", "name", "userNickName")?.let { put("nickname", it) }
         first("headUrl", "headurl", "headerUrl", "avatar", "avatarUrl", "headImgUrl", "userHead")
             ?.takeIf { it.startsWith("https://") }?.let { put("avatar", it) }

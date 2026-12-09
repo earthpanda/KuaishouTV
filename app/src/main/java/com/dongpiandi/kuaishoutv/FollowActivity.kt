@@ -40,7 +40,6 @@ class FollowActivity : ComponentActivity() {
     private var web: WebView? = null
     private var failed = false
     private var returnedAfterRedirect = false
-    private var openingAlias = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -97,7 +96,6 @@ class FollowActivity : ComponentActivity() {
     private fun loadFollow() {
         failed = false
         returnedAfterRedirect = false
-        openingAlias = true
         status.text = "正在打开快手关注…"
         overlay.visibility = View.VISIBLE
         retry.visibility = View.GONE
@@ -117,7 +115,7 @@ class FollowActivity : ComponentActivity() {
             it.webViewClient = followClient
         }
         page.isFocusable = false
-        Log.i(TAG, "open /follow")
+        Log.i(TAG, "open /myFollow")
         page.loadUrl(FOLLOW_URL)
     }
 
@@ -130,25 +128,23 @@ class FollowActivity : ComponentActivity() {
             val uri = android.net.Uri.parse(url)
             Log.i(TAG, "loaded host=${uri.host} path=${uri.path}")
             if (uri.path == "/404") {
-                if (openCanonicalFollow(view, uri)) return
                 loadFailed("网页不存在")
                 return
             }
-            openingAlias = false
             overlay.visibility = View.GONE
             view.isFocusable = true
             view.requestFocus()
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
-            if (view !== web || failed || openingAlias || returnedAfterRedirect) return
+            if (view !== web || failed || returnedAfterRedirect) return
             val uri = android.net.Uri.parse(url)
             if (uri.host == "www.kuaishou.com" && uri.path in HOME_PATHS) {
                 returnedAfterRedirect = true
                 view.postDelayed({
                     if (view === web && view.url == url && !failed) {
                         Log.i(TAG, "return to /myFollow after site navigation")
-                        view.loadUrl(CANONICAL_FOLLOW_URL)
+                        view.loadUrl(FOLLOW_URL)
                     }
                 }, 1_000L)
             }
@@ -160,7 +156,6 @@ class FollowActivity : ComponentActivity() {
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (view !== web || !request.isForMainFrame) return
-            if (response.statusCode == 404 && openCanonicalFollow(view, request.url)) return
             loadFailed("HTTP ${response.statusCode}")
         }
 
@@ -171,16 +166,6 @@ class FollowActivity : ComponentActivity() {
             }
             return true
         }
-    }
-
-    private fun openCanonicalFollow(view: WebView, uri: android.net.Uri): Boolean {
-        if (!openingAlias || uri.host != "www.kuaishou.com" || uri.path !in FOLLOW_ALIAS_PATHS) return false
-        openingAlias = false
-        Log.i(TAG, "redirect /follow 404 -> /myFollow")
-        view.post {
-            if (view === web && !failed) view.loadUrl(CANONICAL_FOLLOW_URL)
-        }
-        return true
     }
 
     private fun loadFailed(reason: String) {
@@ -300,9 +285,7 @@ class FollowActivity : ComponentActivity() {
     private companion object {
         const val TAG = "KuaishouFollowWeb"
         // /follow 会被快手重定向到 /404；关注页真实路径是 /myFollow（本机 curl 实测 200 无跳转）
-    const val FOLLOW_URL = "https://www.kuaishou.com/myFollow"
-        const val CANONICAL_FOLLOW_URL = "https://www.kuaishou.com/myFollow"
-        val FOLLOW_ALIAS_PATHS = setOf("/follow", "/404")
+        const val FOLLOW_URL = "https://www.kuaishou.com/myFollow"
         val HOME_PATHS = setOf("/", "/new-reco", "/home")
         val OK_KEYS = setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER)
         val REMOTE_KEYS = setOf(

@@ -98,6 +98,7 @@ internal class HomeViewModel(
         var recommendationPublicChecked = false
         var cursor = 0L
         var opaqueCursor: String? = null
+        var liveCategoryPage = 1
         var searchId = ""
         var searchBacktrace = ""
         var loadJob: Job? = null
@@ -377,6 +378,7 @@ internal class HomeViewModel(
                         }
                         active.cursor = result.cursor
                         active.opaqueCursor = result.opaqueCursor
+                        if (active.liveCategoryId != null) active.liveCategoryPage++
                         active.searchId = result.searchId
                         active.searchBacktrace = result.searchBacktrace
                         if (active.section == HomeSection.RECOMMEND) {
@@ -549,11 +551,13 @@ internal class HomeViewModel(
         val gameId = page.liveCategoryId
         if (gameId != null) {
             val response = api.liveCategoryRooms(gameId, page.opaqueCursor)
-            timingLogger.info("live category=$gameId rooms=${response.rooms.size} hasMore=${response.nextCursor != null}")
+            val name = liveCategories.value.firstOrNull { it.id == gameId }?.name ?: gameId
+            android.util.Log.i("KuaishouLive", "category=$name page=${page.liveCategoryPage} rooms=${response.rooms.size}")
             return Result(response.rooms.map(::liveCard), response.nextCursor != null, opaqueCursor = response.nextCursor)
         }
         val cursor = page.cursor
         val response = api.liveRoomsPage(cursor)
+        android.util.Log.i("KuaishouLive", "category=热门 page=${cursor + 1} rooms=${response.rooms.size}")
         val next = nextLivePageOffset(cursor, response.nextOffset, response.hasMore, response.rooms.size)
         return Result(response.rooms.map(::liveCard), hasMore = next != null, cursor = next ?: cursor)
     }
