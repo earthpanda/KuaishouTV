@@ -384,7 +384,8 @@ class LanternActivity : DesignPointsActivity() {
         }
         binding.accountRetry.setOnClickListener {
             binding.mine.requestFocus()
-            if (!login.hasSession()) openLogin() else refreshAccount()
+            if (!login.hasSession() || homeViewModel.profile.value == HomeProfileState.SessionExpired) openLogin()
+            else refreshAccount()
         }
         binding.accountWatch.setOnClickListener {
             if (binding.accountWatch.hasFocus()) binding.mine.requestFocus()
@@ -708,7 +709,6 @@ class LanternActivity : DesignPointsActivity() {
         openingRecommendations = false
         binding.accountWatch.isVisible = false
         binding.mine.requestFocus()
-        homeViewModel.clearProfile()
         homeViewModel.pauseList()
         loadingIndicator.setLoading(false)
         accountAdapter.submit(emptyList())

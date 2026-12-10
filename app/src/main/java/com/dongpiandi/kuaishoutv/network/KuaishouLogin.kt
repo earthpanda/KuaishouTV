@@ -170,16 +170,11 @@ internal class KuaishouLogin(context: Context) {
 
     fun hasSession(): Boolean = KuaishouSession.hasWwwLogin() || KuaishouSession.hasLiveLogin()
 
-    suspend fun verifySession(feed: KuaishouFeed = KuaishouFeed()): Boolean {
-        val verified = try {
-            profile(feed)
-            true
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            false
-        }
-        Log.i(TAG, "ASSERT account profile=$verified")
+    suspend fun verifySession(): Boolean {
+        val expectedUid = KuaishouSession.cookiesAt("${KuaishouLoginSite.LIVE.origin}/")["userId"]
+        val profile = fetchLiveProfile(expectedUid)
+        val verified = listOf("uid", "nickname", "avatar").all { !profile[it].isNullOrBlank() }
+        Log.i(TAG, "ASSERT wwwLogin=${KuaishouSession.hasWwwLogin()} feed=false profile=$verified")
         return verified
     }
 
@@ -192,7 +187,7 @@ internal class KuaishouLogin(context: Context) {
             cookies.flush()
             check(preferences.edit().clear().commit()) { "快手账号资料清除失败" }
         }
-        Log.i(TAG, "logout wwwLogin=${hasSession()}")
+        Log.i(TAG, "logout wwwLogin=${KuaishouSession.hasWwwLogin()} feed=false profile=false")
     }
 
     private suspend fun saveProfile(user: JsonObject) = withContext(Dispatchers.IO) {
@@ -207,7 +202,7 @@ internal class KuaishouLogin(context: Context) {
         if (!hasSession()) throw ContentSessionExpiredException()
         val webUserId = KuaishouSession.wwwCookies()["userId"]
         val liveUserId = KuaishouSession.cookiesAt("${KuaishouLoginSite.LIVE.origin}/")["userId"]
-        val liveProfile = fetchLiveProfile(webUserId ?: liveUserId)
+        val liveProfile = fetchLiveProfile(liveUserId)
         val directProfile = if ("uid" in liveProfile || !KuaishouSession.hasWwwLogin()) {
             liveProfile
         } else {

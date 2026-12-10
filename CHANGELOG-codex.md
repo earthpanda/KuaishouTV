@@ -115,3 +115,10 @@ adb -s 10.192.34.202:5555 logcat -d -v time KuaishouFeed:I LanternHttpTiming:I A
 - 将设备私有目录内的 `shared_prefs/kuaishou_tv_recommendation.xml` 移到 `cache/`，保留设备登录与观看记录。启动后运行 `adb -s 10.192.34.202:5555 shell 'i=0; while [ $i -lt 40 ]; do input keyevent 20; sleep 0.17; i=$((i+1)); done'`。`sleep` 为 170ms，另有设备执行每条 `input` 的开销。
 - DBBOX5C 录得 `recommend startup source=network total=20 elapsed=3391ms`、`reco prefetch row=6 totalRows=8`，以及 `reco page=2` 至 `reco page=20`，末次 `total=403`。`.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 54s`，`adb install -r -g -t` 返回 `Success`。[连按截图](../../03-test/shots/codex-0.1.8-reco-cold-40.png) · [分页日志](../../03-test/logs/codex-0.1.8-reco-cold-40.txt) · [构建日志](../../03-test/logs/codex-0.1.8-build.txt)
 - 另用盒子端单进程以 170ms 固定间隔发出 40 次下键，实测发键耗时 6634ms，输入从冷启动开始。首批 20 条在 2994ms 出齐，下滑期间触发 `row=2 totalRows=4` 和 `row=6 totalRows=8`，推荐页推进到 `page=2 raw=18 playable=18`。[170ms 连按日志](../../03-test/logs/codex-0.1.8-reco-170ms.txt)
+
+## 0.1.9 网页扫码与本人资料验收
+
+- `WebLoginActivity.kt` 将网页控件加入遥控焦点序列，优先高亮登录按钮。方向键换焦点并滚入可视区域，OK 打开官网扫码弹窗。对已有失效会话提供 OK 重开登录，清除 WebView Cookie、站点数据及本地账号资料。
+- `LoginActivity.kt` 将扫码前和手机确认分开显示。`KuaishouLogin.kt` 的成功判据要求直播站 `data.ownerInfo` 包含通过站点身份核对的 UID、昵称和头像。`wwwLogin` 仅做诊断日志。`LanternActivity.kt` 在资料会话过期时允许重新进入登录。
+- `.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 1m`。`adb -s 10.192.34.202:5555 install -r -g -t app/build/outputs/apk/debug/app-debug.apk` 返回 `Success`。[构建日志](../../03-test/logs/codex-0.1.9-build.txt)
+- 盒子执行 `adb -s 10.192.34.202:5555 shell am start -W -n com.earthpanda.kuaishoutv/com.dongpiandi.kuaishoutv.WebLoginActivity` 和 `adb -s 10.192.34.202:5555 shell input keyevent 23`。日志记录 `WebView remote OK activated=true loginControl=true`，画面显示官网快手 App 扫码弹窗。盒子旧会话曾返回 `live profile HTTP=200 wwwLogin=true profile=false ownerFields=[]`，应用继续显示登录流程。重开后记录 `logout wwwLogin=false feed=false profile=false`。本人资料通过和「我的」页实显待扫码后验收。

@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 
 /**
  * 扫码登录页（全程设备内，不依赖电脑）：
- * 出二维码 → 等待扫码 → 等待手机确认 → 换票（含 SSO）→ 校验 www 站会话。
+ * 出二维码 → 等待扫码 → 等待手机确认 → 换票（含 SSO）→ 校验本人资料。
  * 二维码过期会自动重新出图（最多 5 轮），成功后自动返回。
  */
 class LoginActivity : ComponentActivity() {
@@ -130,12 +130,13 @@ class LoginActivity : ComponentActivity() {
             ?: throw java.io.IOException("二维码解码失败")
         qrImage.setImageBitmap(bitmap)
         qrImage.isVisible = true
-        status.text = "请用手机快手扫一扫上方二维码"
+        status.text = "等待扫码…"
         val user = login.awaitScan(qr)
-        status.text = "已扫码，请在手机上点“确认登录”"
+        status.text = "已扫码，待手机确认…"
         val handshake = login.exchangeSession(qr)
         status.text = "正在建立快手会话…"
-        if (login.completeSso(qr, handshake, user) && login.verifySession()) {
+        login.completeSso(qr, handshake, user)
+        if (login.verifySession()) {
             succeed()
         } else {
             status.text = "正在打开快手网页登录…"
