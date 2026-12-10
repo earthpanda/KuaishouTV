@@ -24,20 +24,13 @@ import androidx.recyclerview.widget.RecyclerView
 import com.dongpiandi.kuaishoutv.databinding.ActivityLanternBinding
 import com.dongpiandi.kuaishoutv.databinding.ItemVideoCardBinding
 import com.dongpiandi.kuaishoutv.databinding.ItemAccountVideoBinding
+import com.dongpiandi.kuaishoutv.player.api.KuaishouPlayer
 import kotlinx.coroutines.launch
 import com.dongpiandi.kuaishoutv.network.KuaishouSession
 import com.dongpiandi.kuaishoutv.model.ShortVideo
-import com.dongpiandi.kuaishoutv.model.LiveRoom
 import com.dongpiandi.kuaishoutv.model.LiveCategory
 import com.dongpiandi.kuaishoutv.HomeSection as Section
 
-internal data class CardItem(val id: String, val title: String, val author: String, val cover: String?, val url: String,
-    val video: ShortVideo? = null, val liveRoom: LiveRoom? = null, val live: Boolean = false)
-internal object PlaybackQueue {
-    var items = emptyList<CardItem>()
-    var index = 0
-    var homeFeed: HomeViewModel? = null
-}
 
 class LanternActivity : DesignPointsActivity() {
     private lateinit var binding: ActivityLanternBinding
@@ -298,10 +291,7 @@ class LanternActivity : DesignPointsActivity() {
             recommendationPlayerOpen = true
             recommendationFocusId = page.cards[index].id
         }
-        PlaybackQueue.items = page.cards
-        PlaybackQueue.index = index
-        PlaybackQueue.homeFeed = homeViewModel.takeIf { page.section.continuesInPlayer }
-        startActivity(Intent(this, TvPlayerActivity::class.java))
+        playKuaishou(page.cards, index, homeViewModel.takeIf { page.section.continuesInPlayer })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -315,7 +305,7 @@ class LanternActivity : DesignPointsActivity() {
         KuaishouSession.warmup(this) {
             if (!isDestroyed && !accountSelected && section == Section.RECOMMEND) homeViewModel.retryRecommendationAfterWarmup()
         }
-        binding.root.post { if (!isFinishing && !isDestroyed) PlaybackBootstrap.prepare(applicationContext, lifecycleScope) }
+        binding.root.post { if (!isFinishing && !isDestroyed) KuaishouPlayer.prepare(applicationContext) }
         loadingIndicator = PageLoadingIndicator(this, binding.status, followStatusLoading = false)
         binding.list.configureContentGrid(rows = true)
         binding.liveList.configureContentGrid(rows = true)

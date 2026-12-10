@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application
+        android:networkSecurityConfig="@xml/player_network_security_config"
+        android:usesCleartextTraffic="false">
+        <activity
+            android:name="com.dongpiandi.kuaishoutv.TvPlayerActivity"
+            android:exported="false"
+            android:screenOrientation="landscape"
+            android:theme="@style/Theme.KuaishouPlayer" />
+    </application>
+</manifest>

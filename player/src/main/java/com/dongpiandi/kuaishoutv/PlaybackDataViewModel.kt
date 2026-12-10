@@ -2,7 +2,9 @@ package com.dongpiandi.kuaishoutv
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dongpiandi.kuaishoutv.contract.TvContentGateway
+import android.app.Activity
+import com.dongpiandi.kuaishoutv.player.api.PlayRequest
+import com.dongpiandi.kuaishoutv.player.host.PlaybackHost
 import com.dongpiandi.kuaishoutv.data.appendUniqueFeedItems
 import com.dongpiandi.kuaishoutv.model.LiveRoom
 import com.dongpiandi.kuaishoutv.model.ShortComment
@@ -25,22 +27,23 @@ internal data class PlaybackCommentsState(
 )
 
 internal class PlaybackDataViewModel(
-    private val api: TvContentGateway,
-    val homeFeed: HomeViewModel?,
-    initialItems: List<CardItem>,
-    initialIndex: Int,
+    private val request: PlayRequest?,
+    private val host: PlaybackHost?,
 ) : ViewModel() {
-    val homeSection = homeFeed?.state?.value?.section
-    var items = initialItems
-    var index = initialIndex
+    private val direct = request?.let(::DirectPlayback)
+    val homeFeed = host?.queue
+    val directRequest = request.takeIf { host == null }
+    var items = host?.items ?: listOfNotNull(direct?.card)
+    var index = host?.index ?: 0
     private val mutableComments = MutableStateFlow(PlaybackCommentsState())
     val comments = mutableComments.asStateFlow()
     private var commentJob: Job? = null
     suspend fun resumePosition(video: ShortVideo): Long =
-        maxOf(api.localProgress(video.id)?.positionMs ?: 0L, video.remoteProgressMs)
+        host?.resumePosition?.invoke(video) ?: 0L
 
     suspend fun resolveLive(room: LiveRoom, forceRefresh: Boolean, candidateIndex: Int) =
-        api.resolveLive(room, forceRefresh, candidateIndex)
+        host?.resolveLive?.invoke(room, forceRefresh, candidateIndex)
+            ?: requireNotNull(direct).resolveLive(candidateIndex)
 
     fun openComments(videoId: String) {
         closeComments()
@@ -51,11 +54,12 @@ internal class PlaybackDataViewModel(
     fun loadComments() {
         val current = mutableComments.value
         val videoId = current.videoId ?: return
+        val provider = host ?: return
         if (current.loading || !current.hasMore) return
         mutableComments.value = current.copy(loading = true, failed = false)
         commentJob = viewModelScope.launch {
             try {
-                val next = api.comments(videoId, current.cursor)
+                val next = provider.comments(videoId, current.cursor)
                 ensureActive()
                 val merged = appendUniqueFeedItems(current.items, next.comments, ShortComment::id)
                 mutableComments.value = current.copy(
@@ -79,9 +83,13 @@ internal class PlaybackDataViewModel(
         commentJob = null
         mutableComments.value = PlaybackCommentsState()
     }
-    suspend fun danmaku(videoId: String, durationMs: Long) = api.danmaku(videoId, durationMs)
+    suspend fun danmaku(videoId: String, durationMs: Long) = host?.danmaku?.invoke(videoId, durationMs).orEmpty()
+
     suspend fun saveProgress(video: ShortVideo, positionMs: Long, durationMs: Long) {
-        api.rememberVideo(video)
-        api.saveLocalProgress(video.id, positionMs, durationMs)
+        host?.saveProgress?.invoke(video, positionMs, durationMs)
+    }
+
+    fun openAuthor(activity: Activity, uid: String) {
+        host?.openAuthor?.invoke(activity, uid)
     }
 }

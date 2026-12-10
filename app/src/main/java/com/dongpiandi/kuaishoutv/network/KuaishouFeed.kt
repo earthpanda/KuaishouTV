@@ -26,14 +26,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-internal const val KUAISHOU_ORIGIN = "https://www.kuaishou.com/"
-
-// Kuaishou's GraphQL rejects the default okhttp UA: without a browser UA the service
-// answers data.visionNewRecoFeed = null ("Cannot read property 'map' of undefined").
-internal const val KUAISHOU_UA =
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
 internal class FeedRequestTimeoutException : IOException("快手视频列表请求超时")
 
 internal class RecommendationPageEndedException(val result: Long) : IOException("快手推荐页返回 result=$result")

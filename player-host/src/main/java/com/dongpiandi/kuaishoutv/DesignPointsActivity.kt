@@ -13,5 +13,5 @@ open class DesignPointsActivity : ComponentActivity() {
     }
 }
 
-internal fun Resources.designPoints(value: Float): Int =
+fun Resources.designPoints(value: Float): Int =
     TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_PT, value, displayMetrics).roundToInt()

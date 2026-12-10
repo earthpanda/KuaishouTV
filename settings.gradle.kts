@@ -29,7 +29,7 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "KuaishouTV"
-include(":app")
+include(":app", ":player", ":player-host")
 
 // Use the local source checkout when available; otherwise use the bundled SDK publication.
 val playbackSdkDir = file(providers.gradleProperty("playbackSdkDir").orElse("../PlaybackSDK").get())

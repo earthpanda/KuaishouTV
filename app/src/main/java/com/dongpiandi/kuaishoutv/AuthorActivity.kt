@@ -1,6 +1,5 @@
 package com.dongpiandi.kuaishoutv
 
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -19,7 +18,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.dongpiandi.kuaishoutv.databinding.ActivityAuthorBinding
-import com.dongpiandi.kuaishoutv.databinding.ItemPlayerRowBinding
+import com.dongpiandi.kuaishoutv.player.host.databinding.ItemPlayerRowBinding
 import com.dongpiandi.kuaishoutv.model.UserProfile
 import com.dongpiandi.kuaishoutv.model.VideoCollection
 import kotlinx.coroutines.launch
@@ -62,10 +61,7 @@ class AuthorActivity : DesignPointsActivity() {
         if (page.section != renderedSection) return@VideoAdapter
         val videos = page.videos
         if (videos.getOrNull(index) == null) return@VideoAdapter
-        PlaybackQueue.items = videos
-        PlaybackQueue.index = index
-        PlaybackQueue.homeFeed = null
-        startActivity(Intent(this, TvPlayerActivity::class.java))
+        playKuaishou(videos, index)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

@@ -17,8 +17,9 @@ android {
         applicationId = "com.earthpanda.kuaishoutv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.1.9"
+        versionCode = 11
+        versionName = "0.1.10"
+        ndk { abiFilters += "arm64-v8a" }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -68,7 +69,8 @@ android {
 kotlin { jvmToolchain(17) }
 
 dependencies {
-    implementation("com.ai.media:playback-android:0.1.2")
+    implementation(project(":player"))
+    implementation(project(":player-host"))
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")

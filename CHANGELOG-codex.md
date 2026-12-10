@@ -122,3 +122,44 @@ adb -s 10.192.34.202:5555 logcat -d -v time KuaishouFeed:I LanternHttpTiming:I A
 - `LoginActivity.kt` 将扫码前和手机确认分开显示。`KuaishouLogin.kt` 的成功判据要求直播站 `data.ownerInfo` 包含通过站点身份核对的 UID、昵称和头像。`wwwLogin` 仅做诊断日志。`LanternActivity.kt` 在资料会话过期时允许重新进入登录。
 - `.\gradlew.bat --no-daemon --offline :app:assembleDebug` 返回 `BUILD SUCCESSFUL in 1m`。`adb -s 10.192.34.202:5555 install -r -g -t app/build/outputs/apk/debug/app-debug.apk` 返回 `Success`。[构建日志](../../03-test/logs/codex-0.1.9-build.txt)
 - 盒子执行 `adb -s 10.192.34.202:5555 shell am start -W -n com.earthpanda.kuaishoutv/com.dongpiandi.kuaishoutv.WebLoginActivity` 和 `adb -s 10.192.34.202:5555 shell input keyevent 23`。日志记录 `WebView remote OK activated=true loginControl=true`，画面显示官网快手 App 扫码弹窗。盒子旧会话曾返回 `live profile HTTP=200 wwwLogin=true profile=false ownerFields=[]`，应用继续显示登录流程。重开后记录 `logout wwwLogin=false feed=false profile=false`。本人资料通过和「我的」页实显待扫码后验收。
+
+## 0.1.10 · 独立 TV 播放器与 arm64 打包
+
+- `:player` 收录播放 Activity、播放器界面、媒体路由、Range 代理、预取、播放状态、遥控跳转与运行时预热。公开入口位于 `com.dongpiandi.kuaishoutv.player.api`。宿主通过 `PlayRequest.extras` 的进程内连接复用首页续页、房间刷新、历史进度和内容服务。`:player-host` 持有双方共用的资源及类型。应用仍使用仓库 `sdk-maven` 中的 `playback-android:0.1.2`。
+- `app/build.gradle.kts` 限定 `arm64-v8a`。清单合并后仅回环 `127.0.0.1` 允许明文，从而支持模块内部代理。测试构建保留 `LanternPlayback`、`LanternMediaProxy` 与 `LanternHttpTiming` 日志标签。
+- 在 JDK 17 下执行 `./gradlew.bat --no-daemon --offline :app:assembleDebug :player:assemble`。构建生成 `player-debug.aar` 和 `player-release.aar`。对 APK 执行 `aapt.exe dump badging app/build/outputs/apk/debug/app-debug.apk`，输出 `native-code: 'arm64-v8a'`。设备出画、首帧和直播三档切换交给测试台架确认。
+
+其他 Android App 可以声明 `implementation(project(":player"))` 后使用以下入口。示例 URL 由调用方传入，播放器根据清晰度标签和 URL 判断媒体格式。
+
+```kotlin
+import android.app.Activity
+import android.os.Bundle
+import com.dongpiandi.kuaishoutv.player.api.KuaishouPlayer
+import com.dongpiandi.kuaishoutv.player.api.PlayRequest
+import com.dongpiandi.kuaishoutv.player.api.QualityOption
+
+fun openLivePreview(
+    activity: Activity,
+    hlsUrl: String,
+    flvUrl: String,
+    hevcUrl: String,
+) {
+    KuaishouPlayer.prepare(activity)
+    val options = listOf(
+        QualityOption("hls", "高清 HLS", listOf(hlsUrl)),
+        QualityOption("avc-flv", "蓝光 8000 FLV", listOf(flvUrl)),
+        QualityOption("hevc", "蓝光 8000 HEVC", listOf(hevcUrl)),
+    )
+    val request = PlayRequest(
+        urls = listOf(hlsUrl, flvUrl, hevcUrl),
+        title = "房间预览",
+        subtitle = "主播 · 120 人在线",
+        isLive = true,
+        badge = "直播中",
+        qualityOptions = options,
+        extras = Bundle().apply { putString("entry", "demo") },
+    )
+
+    KuaishouPlayer.play(activity, request)
+}
+```

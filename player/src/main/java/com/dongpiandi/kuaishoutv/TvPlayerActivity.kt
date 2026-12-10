@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -40,9 +39,14 @@ import com.ai.playback.PlaybackErrorCode
 import com.ai.playback.PlaybackFailure
 import com.ai.playback.PlaybackSnapshot
 import com.ai.playback.SeekMode
-import com.dongpiandi.kuaishoutv.databinding.ActivityTvPlayerBinding
-import com.dongpiandi.kuaishoutv.databinding.ItemPlayerRowBinding
-import com.dongpiandi.kuaishoutv.databinding.ItemCommentBinding
+import com.dongpiandi.kuaishoutv.player.R
+import com.dongpiandi.kuaishoutv.player.databinding.ActivityTvPlayerBinding
+import com.dongpiandi.kuaishoutv.player.host.databinding.ItemPlayerRowBinding
+import com.dongpiandi.kuaishoutv.player.databinding.ItemCommentBinding
+import com.dongpiandi.kuaishoutv.player.api.REQUEST
+import com.dongpiandi.kuaishoutv.player.api.toPlayRequest
+import com.dongpiandi.kuaishoutv.player.host.PlaybackHost
+import com.dongpiandi.kuaishoutv.player.host.PlaybackQueuePage
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
@@ -63,7 +67,7 @@ import com.dongpiandi.kuaishoutv.data.appendUniqueFeedItems
 private const val LIVE_STALL_TIMEOUT_MS = 25_000L
 private const val LIVE_BUFFER_NOTICE_MS = 2_000L
 
-class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListener {
+internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListener {
     private lateinit var binding: ActivityTvPlayerBinding
     private var player: AndroidPlayer? = null
     private var proxy: MediaProxy? = null
@@ -74,13 +78,12 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
     private var items = emptyList<CardItem>()
     private var itemIndex = 0
     private val playbackData by lazy {
+        val request = intent.getBundleExtra(REQUEST)?.toPlayRequest()
         ViewModelProvider(this, viewModelFactory {
             initializer {
                 PlaybackDataViewModel(
-                    (application as KuaishouTvApplication).content,
-                    PlaybackQueue.homeFeed,
-                    PlaybackQueue.items,
-                    PlaybackQueue.index,
+                    request,
+                    request?.extras?.getBinder(PlaybackHost.EXTRA) as? PlaybackHost,
                 )
             }
         })[PlaybackDataViewModel::class.java]
@@ -162,8 +165,6 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         if (playbackData.items.isEmpty()) { finish(); return }
         items = playbackData.items
         itemIndex = playbackData.index
-        PlaybackQueue.items = emptyList()
-        PlaybackQueue.homeFeed = null
         binding = ActivityTvPlayerBinding.inflate(layoutInflater)
         binding.video.surfaceTextureListener = this
         setContentView(binding.root)
@@ -220,9 +221,7 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         startItem()
         homeFeed?.let { feed ->
             lifecycleScope.launch {
-                feed.state.collect { page ->
-                    if (page.section == playbackData.homeSection) renderQueuePage(page)
-                }
+                feed.pages.collect(::renderQueuePage)
             }
         }
     }
@@ -292,7 +291,9 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         showPlaybackNotice(if (item.live) R.string.player_loading else null)
         CardImageLoader.loadCover(binding.videoCoverImage, item.cover)
         binding.title.text = item.title.ifBlank { "视频" }
-        binding.eyebrow.text = item.video?.let { "@${item.author}   赞 ${it.likeCount} · 评论 ${it.commentCount}   ${formatVideoDuration(it.durationMs)}" } ?: "直播 · ${item.author}"
+        binding.eyebrow.text = playbackData.directRequest?.subtitle ?: item.video?.let {
+            "@${item.author}   赞 ${it.likeCount} · 评论 ${it.commentCount}   ${formatTime(it.durationMs)}"
+        } ?: "直播 · ${item.author}"
         // 直播：仿 PureLive 的顶部信息胶囊（头像 + 标题 + 直播中 + 主播·人气），底部只留操作条
         val liveRoom = item.liveRoom
         binding.liveInfo.isVisible = liveRoom != null
@@ -302,6 +303,10 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
                 liveRoom.ownerName.trim().takeIf { it.isNotEmpty() },
                 liveRoom.viewerText.trim().takeIf { it.isNotEmpty() }?.let { "🔥 $it" },
             ).joinToString("   ")
+            playbackData.directRequest?.let { binding.liveSubtitle.text = it.subtitle }
+            binding.liveBadge.text = if (playbackData.directRequest == null) "直播中" else playbackData.directRequest?.badge
+            binding.liveBadge.isVisible = !binding.liveBadge.text.isNullOrBlank()
+            binding.liveAvatar.isVisible = playbackData.directRequest == null
             CardImageLoader.loadCover(binding.liveAvatar, liveRoom.ownerAvatarUrl)
             binding.title.visibility = View.GONE
             binding.eyebrow.visibility = View.GONE
@@ -581,7 +586,7 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
             }
             finally { if (proxy !== preparedBridge) preparedBridge?.close() }
         }
-        if (items.size - itemIndex <= VIDEO_GRID_COLUMNS * 2) homeFeed?.requestMore(itemIndex)
+        if (items.size - itemIndex <= 10) homeFeed?.requestMore?.invoke(itemIndex)
     }
 
     private fun showPlaybackNotice(@StringRes message: Int?) {
@@ -784,10 +789,10 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         val target = itemIndex + delta
         if (target !in items.indices) {
             setControls(showEndControls)
-            if (delta > 0 && homeFeed?.state?.value?.hasMore == true) {
+            if (delta > 0 && homeFeed?.current?.invoke()?.hasMore == true) {
                 pendingAdvanceId = items.getOrNull(itemIndex)?.id
                 binding.status.text = "正在加载更多内容…"
-                homeFeed?.requestMore(itemIndex)
+                homeFeed?.requestMore?.invoke(itemIndex)
             }
             else binding.status.text = if (delta < 0) "已经是第一个视频" else "已经是最后一个视频"
             return
@@ -798,10 +803,10 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         playbackData.index = itemIndex
         startItem()
     }
-    private fun renderQueuePage(page: HomePageState) {
+    private fun renderQueuePage(page: PlaybackQueuePage) {
         if (page.cards === items) return finishPendingAdvance(page)
         val currentId = items.getOrNull(itemIndex)?.id ?: return
-        items = if (page.section == HomeSection.RECOMMEND) {
+        items = if (homeFeed?.keepsOrderOnPrepend == true) {
             if (page.cards.none { it.id == currentId }) return finishPendingAdvance(page)
             appendUniqueFeedItems(items, page.cards) { it.id }
         } else {
@@ -815,7 +820,7 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         finishPendingAdvance(page)
     }
 
-    private fun finishPendingAdvance(page: HomePageState) {
+    private fun finishPendingAdvance(page: PlaybackQueuePage) {
         if (pendingAdvanceId == null) return
         val failedLive = activeItem?.live == true && snapshot.phase == PlaybackPhase.FAILED
         if (failedLive && !playbackForeground) return
@@ -1074,7 +1079,7 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
             1 -> {
                 if (video.authorSecUid.isBlank()) { android.widget.Toast.makeText(this, "作者信息不可用", android.widget.Toast.LENGTH_SHORT).show(); return }
                 closePanel()
-                startActivity(Intent(this, AuthorActivity::class.java).putExtra("author_sec_uid", video.authorSecUid))
+                playbackData.openAuthor(this, video.authorSecUid)
             }
             8 -> {
                 danmakuEnabled = !danmakuEnabled
@@ -1175,7 +1180,7 @@ class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListe
         playbackForeground = true
         updateKeepScreenOn()
         scheduleControlsHide()
-        homeFeed?.state?.value?.let(::finishPendingAdvance)
+        homeFeed?.current?.invoke()?.let(::finishPendingAdvance)
     }
     override fun onStop() { playbackForeground = false; warmupJob?.cancel(); warmupJob = null; warmup?.close(); warmup = null; updateKeepScreenOn(); saveProgress(); cancelControlsHide(); handler.removeCallbacks(commitQueuedSeek); cancelRemoteSeek(); queuedSeekTarget = null; player?.pause(); super.onStop() }
     override fun onDestroy() {

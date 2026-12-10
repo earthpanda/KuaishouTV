@@ -182,10 +182,7 @@ class SearchActivity : DesignPointsActivity() {
     private fun playResult(index: Int) {
         val results = searchViewModel.state.value.cards
         if (results.getOrNull(index) == null) return
-        PlaybackQueue.items = results
-        PlaybackQueue.index = index
-        PlaybackQueue.homeFeed = null
-        startActivity(Intent(this, TvPlayerActivity::class.java))
+        playKuaishou(results, index)
     }
 
     private fun updatePhonePanel() {
