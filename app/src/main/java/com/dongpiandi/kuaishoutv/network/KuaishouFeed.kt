@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -26,26 +27,35 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 
-internal class FeedRequestTimeoutException : IOException("快手视频列表请求超时")
+internal class FeedRequestTimeoutException(cause: IOException) : IOException("快手视频列表请求超时", cause)
 
 internal class RecommendationPageEndedException(val result: Long) : IOException("快手推荐页返回 result=$result")
+
+private class FeedHttpException(val code: Int) : IOException("HTTP $code")
+
+private class FeedGraphQlException : IOException("内容暂时获取不到")
 
 internal class KuaishouFeed {
 
     private val client = OkHttpClient.Builder().callTimeout(15, TimeUnit.SECONDS).build()
 
     /** Anonymous-friendly recommendation feed (page based). */
-    suspend fun recommendations(page: Int, useCookie: Boolean = true): List<ShortVideo> {
-        android.util.Log.i("KuaishouFeed", "reco page=$page public=${!useCookie}")
+    suspend fun recommendations(page: Int): List<ShortVideo> {
+        android.util.Log.i("KuaishouFeed", "reco page=$page request")
+        var httpCode: Int? = null
         try {
-            val body = postFeed("visionNewRecoFeed", FEED_QUERY, buildJsonObject { put("page", page.toString()) }, useCookie)
+            val body = postFeed("visionNewRecoFeed", FEED_QUERY, buildJsonObject { put("page", page.toString()) }) {
+                httpCode = it
+            }
             val payload = parseFeedPage(body, "visionNewRecoFeed")
             val videos = payload.videos()
             val rawCount = (payload["feeds"] as JsonArray).size
             android.util.Log.i("KuaishouFeed", "reco page=$page raw=$rawCount playable=${videos.size}")
             return videos
-        } catch (error: IOException) {
-            android.util.Log.w("KuaishouFeed", "reco page=$page failed=${error.javaClass.simpleName}")
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            android.util.Log.w("KuaishouFeed", "reco page=$page ${recommendationFailureFields(httpCode, error)}")
             throw error
         }
     }
@@ -58,7 +68,12 @@ internal class KuaishouFeed {
         return account
     }
 
-    private suspend fun postFeed(operation: String, query: String, variables: JsonObject, useCookie: Boolean = true): String {
+    private suspend fun postFeed(
+        operation: String,
+        query: String,
+        variables: JsonObject,
+        onStatus: (Int) -> Unit = {},
+    ): String {
         val payload = buildJsonObject {
             put("operationName", operation)
             put("query", query)
@@ -71,17 +86,31 @@ internal class KuaishouFeed {
             .header("Origin", KUAISHOU_ORIGIN.trimEnd('/'))
             .header("Accept", "application/json")
             .apply {
-                if (useCookie) KuaishouSession.wwwCookieHeader().takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
+                KuaishouSession.wwwCookieHeader().takeIf { it.isNotBlank() }?.let { header("Cookie", it) }
             }
             .post(payload.toString().toRequestBody("application/json".toMediaType()))
             .build()
         return try {
-            client.newCall(request).awaitBody()
+            val call = client.newCall(request)
+            if (operation == "visionNewRecoFeed") call.timeout().timeout(6, TimeUnit.SECONDS)
+            call.awaitBody(onStatus)
         } catch (error: IOException) {
             if (error !is InterruptedIOException) throw error
-            throw FeedRequestTimeoutException()
+            throw FeedRequestTimeoutException(error)
         }
     }
+}
+
+internal fun recommendationFailureFields(httpCode: Int?, error: Exception): String {
+    val exception = if (error is FeedRequestTimeoutException) error.cause ?: error else error
+    val type = exception.javaClass.simpleName
+    val failed = when (error) {
+        is FeedHttpException -> "HTTP${error.code}"
+        is FeedGraphQlException -> "GraphQL"
+        is RecommendationPageEndedException -> "Result${error.result}"
+        else -> type
+    }
+    return "failed=$failed code=${httpCode ?: "none"} exception=$type"
 }
 
 internal fun parseFeed(body: String, key: String): List<ShortVideo> = parseFeedPage(body, key).videos()
@@ -89,10 +118,8 @@ internal fun parseFeed(body: String, key: String): List<ShortVideo> = parseFeedP
 private fun parseFeedPage(body: String, key: String): JsonObject {
     val root = Json.parseToJsonElement(body) as? JsonObject
         ?: throw IOException("$key: response is not a JSON object")
-    val errors = (root["errors"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-    val code = errors.firstOrNull()?.obj("extensions")?.text("code")
     val page = root.obj("data")?.obj(key)
-        ?: throw IOException(if (code == null) "快手未返回视频列表" else "快手返回 $code")
+        ?: throw FeedGraphQlException()
     val result = page.number("result")
     if (result != 1L) {
         if (key == "visionNewRecoFeed" && result != null) throw RecommendationPageEndedException(result)
@@ -138,7 +165,7 @@ private fun kotlinx.serialization.json.JsonElement.toShortVideo(): ShortVideo? {
     )
 }
 
-internal suspend fun Call.awaitBody(): String = suspendCancellableCoroutine { continuation ->
+internal suspend fun Call.awaitBody(onStatus: (Int) -> Unit): String = suspendCancellableCoroutine { continuation ->
     continuation.invokeOnCancellation { cancel() }
     enqueue(object : Callback {
         override fun onFailure(call: Call, e: IOException) {
@@ -152,7 +179,8 @@ internal suspend fun Call.awaitBody(): String = suspendCancellableCoroutine { co
             }
             continuation.resumeWith(runCatching {
                 response.use {
-                    if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+                    onStatus(it.code)
+                    if (!it.isSuccessful) throw FeedHttpException(it.code)
                     it.body?.string() ?: throw IOException("empty response body")
                 }
             })

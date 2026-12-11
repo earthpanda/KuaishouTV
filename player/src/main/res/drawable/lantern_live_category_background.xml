@@ -9,6 +9,7 @@
     <item android:state_selected="true">
         <shape>
             <solid android:color="@color/lantern_home_selected_surface" />
+            <stroke android:width="2dp" android:color="@color/lantern_home_foreground" />
             <corners android:radius="100pt" />
         </shape>
     </item>

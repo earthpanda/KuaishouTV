@@ -20,6 +20,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * 扫码登录页（全程设备内，不依赖电脑）：
@@ -35,12 +36,27 @@ class LoginActivity : ComponentActivity() {
     private val webLogin = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) succeed()
         else {
-            status.text = "网页登录未完成"
-            hint.text = "按 OK 重新获取二维码"
-            hint.requestFocus()
+            job = lifecycleScope.launch {
+                if (fallbackNeedsCleanup) {
+                    try {
+                        login.clear(preservePublicIdentity = true)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        android.util.Log.w("KuaishouLogin", "SSO cleanup failed type=${error.javaClass.simpleName}")
+                    }
+                }
+                fallbackOpen = false
+                fallbackNeedsCleanup = false
+                status.text = if (result.data?.getBooleanExtra(WebLoginActivity.EXTRA_PROFILE_TIMEOUT, false) == true)
+                    "资料加载超时，请重新扫码或使用网页登录" else "登录未完成，请重新扫码"
+                hint.text = "按 OK 重新获取二维码"
+                hint.requestFocus()
+            }
         }
     }
     private var fallbackOpen = false
+    private var fallbackNeedsCleanup = false
     private var job: Job? = null
     private var rounds = 0
     private var done = false
@@ -91,12 +107,19 @@ class LoginActivity : ComponentActivity() {
         root.addView(webButton, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         setContentView(root)
         hint.requestFocus()
-        restart()
+        fallbackOpen = savedInstanceState?.getBoolean("webLoginOpen") == true
+        fallbackNeedsCleanup = savedInstanceState?.getBoolean("webLoginNeedsCleanup") == true
+        if (!fallbackOpen) restart()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("webLoginOpen", fallbackOpen)
+        outState.putBoolean("webLoginNeedsCleanup", fallbackNeedsCleanup)
+        super.onSaveInstanceState(outState)
     }
 
     private fun restart() {
-        if (done) return
-        fallbackOpen = false
+        if (done || fallbackOpen) return
         job?.cancel()
         rounds = 0
         hint.text = "按 OK 刷新二维码 · 按返回键退出"
@@ -131,25 +154,28 @@ class LoginActivity : ComponentActivity() {
         qrImage.setImageBitmap(bitmap)
         qrImage.isVisible = true
         status.text = "等待扫码…"
-        val user = login.awaitScan(qr)
-        status.text = "已扫码，待手机确认…"
+        val scannedUser = login.awaitScan(qr)
+        status.text = "已扫码，待确认…"
         val handshake = login.exchangeSession(qr)
-        status.text = "正在建立快手会话…"
-        login.completeSso(qr, handshake, user)
-        if (login.verifySession()) {
+        qrImage.isVisible = false
+        status.text = "扫码成功，正在加载…"
+        if (withTimeoutOrNull(30_000L) { login.completeSso(qr, handshake, scannedUser) } == true) {
             succeed()
         } else {
-            status.text = "正在打开快手网页登录…"
-            openWebLogin()
+            openWebLogin(startOnWww = true)
         }
     }
 
-    private fun openWebLogin() {
+    private fun openWebLogin(startOnWww: Boolean = false) {
         if (done || fallbackOpen) return
         fallbackOpen = true
+        fallbackNeedsCleanup = startOnWww
         job?.cancel()
         qrImage.visibility = View.INVISIBLE
-        webLogin.launch(Intent(this, WebLoginActivity::class.java))
+        webLogin.launch(
+            Intent(this, WebLoginActivity::class.java)
+                .putExtra(WebLoginActivity.EXTRA_SSO_FALLBACK, startOnWww),
+        )
     }
 
     private fun succeed() {

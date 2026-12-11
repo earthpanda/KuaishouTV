@@ -208,6 +208,10 @@ private fun VerticalGridView.restoreHeldFocus(behavior: TvGridScrollBehavior, ve
     }
 }
 
+/** 当前焦点所在行的卡片视图（从左到右），供左右导航使用。 */
+internal fun VerticalGridView.focusedRowCardViews(): List<View> =
+    focusedHomeRow()?.cards?.map { it.root }.orEmpty()
+
 internal fun isContentDirection(keyCode: Int): Boolean = when (keyCode) {
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
     KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> true

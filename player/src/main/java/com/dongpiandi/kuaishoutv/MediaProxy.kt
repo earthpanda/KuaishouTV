@@ -68,7 +68,7 @@ internal class MediaProxy(private val upstream: String,
     private var prefetchPromoted = false
     private val prefetchDone = CountDownLatch(1)
     val url = "http://127.0.0.1:${server.localPort}/$token"
-    @Volatile var upstreamAuthorizationFailed = false
+    @Volatile var upstreamFailureCode: Int? = null
         private set
     @Volatile private var closed = false
 
@@ -149,11 +149,11 @@ internal class MediaProxy(private val upstream: String,
             response.use {
                 val status = it.code
                 if (status !in setOf(200, 206, 416)) {
-                    if (status == 401 || status == 403) upstreamAuthorizationFailed = true
-                    mediaLogger.warning("upstream HTTP status=$status")
+                    upstreamFailureCode = status
+                    mediaLogger.warning("upstream HTTP status=$status host=${it.request.url.host}")
                     writeError(output, 502); return
                 }
-                mediaLogger.info("upstream status=$status length=${it.body?.contentLength() ?: -1} ranged=${range != null} acceptsRanges=${it.header("Accept-Ranges").equals("bytes", ignoreCase = true)} validator=${it.header("ETag") != null || it.header("Last-Modified") != null}")
+                mediaLogger.info("upstream status=$status length=${it.body?.contentLength() ?: -1} ranged=${range != null} acceptsRanges=${it.header("Accept-Ranges").equals("bytes", ignoreCase = true)} validator=${it.header("ETag") != null || it.header("Last-Modified") != null} host=${it.request.url.host}")
                 val isManifest = it.request.url.encodedPath.endsWith(".m3u8", ignoreCase = true) ||
                     it.header("Content-Type").orEmpty().let { type -> type.contains("mpegurl", ignoreCase = true) }
                 if (isManifest && status == 200 && parts[0] == "GET") {

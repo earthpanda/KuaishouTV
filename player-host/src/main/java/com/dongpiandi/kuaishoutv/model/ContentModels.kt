@@ -44,6 +44,26 @@ data class DanmakuMessage(
     val offsetMs: Long,
 )
 
+data class LiveDanmakuMessage(
+    val id: String,
+    val text: String,
+    val userName: String,
+    val userId: String,
+    val timeMs: Long,
+)
+
+data class LiveDanmakuEvent(
+    val roomId: String,
+    val messages: List<LiveDanmakuMessage>,
+    val watchingCount: String?,
+    val cursor: String?,
+    val pullCycleSeconds: Int,
+    val emptyStreak: Int = 0,
+    val errorMessage: String? = null,
+    val feedCount: Int = messages.size,
+    val commentCount: Int = messages.size,
+)
+
 data class CommentPage(
     val comments: List<ShortComment>,
     val cursor: Long,
@@ -102,6 +122,7 @@ data class UserProfile(
     val awemeCount: Long? = null,
 )
 
+@Serializable
 data class LiveRoom(
     val id: String,
     val webRid: String,

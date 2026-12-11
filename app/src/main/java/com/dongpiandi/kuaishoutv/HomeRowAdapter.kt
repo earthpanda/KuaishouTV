@@ -17,6 +17,8 @@ import androidx.recyclerview.widget.RecyclerView
 /** A RecyclerView item is a row; its five cards remain independently focusable. */
 internal class HomeRowAdapter(
     private val onClick: (Int) -> Unit,
+    private val onFollow: ((CardItem) -> Unit)? = null,
+    private val isFollowing: ((CardItem) -> Boolean)? = null,
 ) : RecyclerView.Adapter<HomeRowAdapter.Holder>() {
     private companion object {
         val titleTypeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -63,6 +65,7 @@ internal class HomeRowAdapter(
         private val title: TextView,
         private val subtitle: TextView,
         private val liveBadge: TextView,
+        private val followBadge: TextView?,
         private val cover: CardCoverState,
         private val focusRing: Drawable?,
         private val normalTitleColor: Int,
@@ -129,9 +132,15 @@ internal class HomeRowAdapter(
             detailsPending = false
             tile.hideDuration()
             liveBadge.visibility = View.GONE
+            followBadge?.visibility = View.GONE
             subtitle.visibility = View.GONE
             root.contentDescription = null
             setFocusVisual(focused = false, animate = false)
+        }
+
+        fun updateFollowBadge(isFollowing: (CardItem) -> Boolean) {
+            val visible = boundItem?.let(isFollowing) == true
+            followBadge?.visibility = if (visible) View.VISIBLE else View.GONE
         }
     }
 
@@ -213,6 +222,19 @@ internal class HomeRowAdapter(
             topMargin = resources.designPoints(8f)
             marginEnd = resources.designPoints(8f)
         })
+        val followBadge = if (isFollowing != null) TextView(context).apply {
+            text = "已关注"
+            setTextColor(0xFFFFFFFF.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_PT, 16f)
+            setBackgroundResource(R.drawable.lantern_home_tab_background)
+            val padding = resources.designPoints(6f)
+            setPadding(padding, padding, padding, padding)
+            visibility = View.GONE
+            tile.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+                topMargin = padding
+                marginStart = padding
+            })
+        } else null
 
         val titleColors = context.getColorStateList(R.color.lantern_card_title)
         val title = TextView(context).apply {
@@ -241,7 +263,7 @@ internal class HomeRowAdapter(
         })
 
         return Card(
-            root, tile, title, subtitle, liveBadge, CardCoverState(cover),
+            root, tile, title, subtitle, liveBadge, followBadge, CardCoverState(cover),
             context.getDrawable(R.drawable.lantern_video_card_border),
             titleColors.defaultColor, titleColors.getColorForState(focusedState, titleColors.defaultColor),
         ).also { configureCardFocus(root, tile, it::setFocusVisual) }
@@ -267,6 +289,12 @@ internal class HomeRowAdapter(
         }
         val holder = Holder(row, cards)
         cards.forEachIndexed { column, card ->
+            if (onFollow != null) card.root.setOnLongClickListener {
+                val item = differ.currentList.getOrNull(holder.bindingAdapterPosition)?.cards?.getOrNull(column)
+                    ?: return@setOnLongClickListener false
+                onFollow.invoke(item)
+                true
+            }
             card.root.setOnClickListener {
                 val rowIndex = holder.bindingAdapterPosition
                 if (rowIndex == RecyclerView.NO_POSITION) return@setOnClickListener
@@ -286,8 +314,22 @@ internal class HomeRowAdapter(
         val items = differ.currentList[position].cards
         holder.cards.forEachIndexed { index, card ->
             card.bind(items.getOrNull(index))
+            isFollowing?.let(card::updateFollowBadge)
         }
         scheduleAttachedCover(holder)
+    }
+
+    override fun onViewAttachedToWindow(holder: Holder) {
+        super.onViewAttachedToWindow(holder)
+        isFollowing?.let { matches -> holder.cards.forEach { it.updateFollowBadge(matches) } }
+    }
+
+    fun refreshFollowBadges(grid: RecyclerView) {
+        val matches = isFollowing ?: return
+        for (index in 0 until grid.childCount) {
+            val holder = grid.getChildViewHolder(grid.getChildAt(index)) as? Holder ?: continue
+            holder.cards.forEach { it.updateFollowBadge(matches) }
+        }
     }
 
     override fun onViewRecycled(holder: Holder) {

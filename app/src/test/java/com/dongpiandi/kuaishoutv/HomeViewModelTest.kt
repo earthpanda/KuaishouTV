@@ -6,6 +6,8 @@ import com.dongpiandi.kuaishoutv.model.LiveRoomPage
 import com.dongpiandi.kuaishoutv.model.ShortVideo
 import com.dongpiandi.kuaishoutv.model.UserProfile
 import com.dongpiandi.kuaishoutv.model.VideoPage
+import com.dongpiandi.kuaishoutv.network.RecommendationPageEndedException
+import java.io.IOException
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,28 +27,27 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class HomeViewModelTest {
     @Test
-    fun continuationWaitsForTheThreeInitialPagesAndRepeatedDemandCoalesces() = runTest {
+    fun recommendationUsesTwoRequestsAndPublishesFastPageWhileOtherIsInFlight() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
-            val api = FakeGateway(itemsPerPage = 2)
+            val api = FakeGateway(itemsPerPage = 20, pageDelay = { if (it == 3) 10L else 100L })
             val viewModel = HomeViewModel(api, dispatcher)
             viewModel.show(HomeSection.RECOMMEND)
-            advanceTimeBy(10)
             runCurrent()
-            assertEquals(listOf(1, 2), api.pages)
-            assertEquals(2, viewModel.state.value.cards.size)
-
-            repeat(8) { viewModel.requestMore(1) }
-            advanceTimeBy(10)
+            assertEquals(listOf(1), api.pages)
+            assertTrue(viewModel.state.value.cards.isEmpty())
+            advanceTimeBy(100)
             runCurrent()
+            assertEquals(20, viewModel.state.value.cards.size)
+            advanceTimeBy(11)
             assertEquals(listOf(1, 2, 3), api.pages)
-            assertEquals(4, viewModel.state.value.cards.size)
+            assertEquals(40, viewModel.state.value.cards.size)
+            assertTrue(viewModel.state.value.loading)
             advanceUntilIdle()
-
-            assertEquals(listOf(1, 2, 3, 4, 5), api.pages)
-            assertEquals(1, api.peakConcurrentRequests)
-            assertEquals(10, viewModel.state.value.cards.size)
+            assertEquals(60, viewModel.state.value.cards.size)
+            assertEquals(60, api.savedRecommendations.size)
+            assertEquals(2, api.peakConcurrentRequests)
             assertFalse(viewModel.state.value.loading)
         } finally {
             Dispatchers.resetMain()
@@ -54,7 +55,134 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun prefetchedContentCanSatisfyTheQueuedDemand() = runTest {
+    fun consecutiveEmptyPagesAfterStartupRewindAndPrependNewIds() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            var firstIdPage = 1
+            val api = FakeGateway(itemsPerPage = 20, recommendedPage = { page ->
+                if (page == 1) videos(firstIdPage++, 20) else emptyList()
+            })
+            val viewModel = HomeViewModel(api, dispatcher)
+            viewModel.show(HomeSection.RECOMMEND)
+            advanceUntilIdle()
+            val page = viewModel.state.value
+            assertEquals(listOf(1, 2, 3, 1), api.pages)
+            assertEquals(40, page.cards.size)
+            assertEquals("2-0", page.cards.first().id)
+            assertEquals(20, page.recommendationUpdated)
+            assertEquals(page.cards.size, page.cards.map { it.id }.distinct().size)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun shortStartThenTwoEmptyDeepPagesRewindOnceAndMarkLatest() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            var first = true
+            val api = FakeGateway(itemsPerPage = 0, recommendedPage = { page ->
+                when {
+                    page == 1 && first -> videos(1, 15).also { first = false }
+                    page == 2 -> videos(2, 5)
+                    page == 3 -> videos(3, 11)
+                    else -> emptyList()
+                }
+            })
+            val viewModel = HomeViewModel(api, dispatcher)
+            viewModel.show(HomeSection.RECOMMEND)
+            advanceUntilIdle()
+            assertEquals(listOf(1, 2, 3, 4, 5, 1), api.pages)
+            assertEquals(31, viewModel.state.value.cards.size)
+            assertTrue(viewModel.state.value.noNewCards)
+            assertFalse(viewModel.state.value.hasMore)
+            viewModel.requestMore(30)
+            advanceUntilIdle()
+            assertEquals(listOf(1, 2, 3, 4, 5, 1), api.pages)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun cachedStartupFailureKeepsCardsAndBlocksPrefetchUntilPageOneSucceeds() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            var failing = true
+            val api = FakeGateway(itemsPerPage = 20, cachedCount = 31, recommendedPage = { page ->
+                if (failing) throw IOException("test HTTP 429")
+                videos(page - 1, 20)
+            })
+            val viewModel = HomeViewModel(api, dispatcher)
+            viewModel.show(HomeSection.RECOMMEND)
+            runCurrent()
+            val cached = viewModel.state.value.cards
+            assertEquals(31, cached.size)
+            assertTrue(viewModel.state.value.recommendationSilentRefresh)
+            advanceUntilIdle()
+            assertEquals(listOf(1), api.pages)
+            assertEquals("test HTTP 429", viewModel.state.value.error)
+            assertEquals(cached, viewModel.state.value.cards)
+            assertFalse(viewModel.state.value.loading)
+
+            viewModel.requestMore(19)
+            advanceUntilIdle()
+            assertEquals(listOf(1), api.pages)
+            failing = false
+            viewModel.retryRecommendationPagination()
+            runCurrent()
+            assertEquals(listOf(1, 1), api.pages)
+            advanceUntilIdle()
+            assertEquals(listOf(1, 1, 2, 3), api.pages)
+            assertEquals(cached, viewModel.state.value.cards.take(31))
+            assertEquals(71, viewModel.state.value.cards.size)
+            assertEquals(null, viewModel.state.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun emptyOrRejectedColdStartStaysOnPageOneUntilRetrySucceeds() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            var attempts = 0
+            val api = FakeGateway(itemsPerPage = 20, recommendedPage = { page ->
+                when (++attempts) {
+                    1 -> emptyList()
+                    2 -> throw RecommendationPageEndedException(0)
+                    else -> videos(page, 20)
+                }
+            })
+            val viewModel = HomeViewModel(api, dispatcher)
+            viewModel.show(HomeSection.RECOMMEND)
+            advanceUntilIdle()
+            assertEquals(listOf(1), api.pages)
+            assertTrue(viewModel.state.value.cards.isEmpty())
+            assertEquals("快手推荐第 1 页暂不可用", viewModel.state.value.error)
+
+            viewModel.retryEmptyFeed()
+            advanceUntilIdle()
+            assertEquals(listOf(1, 1), api.pages)
+            assertTrue(viewModel.state.value.cards.isEmpty())
+            assertEquals("快手推荐第 1 页暂不可用", viewModel.state.value.error)
+
+            viewModel.retryEmptyFeed()
+            advanceUntilIdle()
+            assertEquals(listOf(1, 1, 1, 2, 3), api.pages)
+            assertEquals(60, viewModel.state.value.cards.size)
+            assertEquals(null, viewModel.state.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun switchingTabsCancelsBothRecommendationRequests() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
@@ -63,34 +191,16 @@ class HomeViewModelTest {
             viewModel.show(HomeSection.RECOMMEND)
             advanceTimeBy(10)
             runCurrent()
-            viewModel.requestMore(19)
-            advanceUntilIdle()
             assertEquals(listOf(1, 2, 3), api.pages)
-            assertEquals(60, viewModel.state.value.cards.size)
-        } finally {
-            Dispatchers.resetMain()
-        }
-    }
-
-    @Test
-    fun switchingTabsCancelsTheRequestAndResumesFromTheLastCompletedPage() = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        try {
-            val api = FakeGateway(itemsPerPage = 2)
-            val viewModel = HomeViewModel(api, dispatcher)
-            viewModel.show(HomeSection.RECOMMEND)
-            advanceTimeBy(10)
-            runCurrent()
             viewModel.show(HomeSection.LIVE)
             advanceUntilIdle()
             assertEquals(HomeSection.LIVE, viewModel.state.value.section)
-            assertFalse(viewModel.state.value.hasMore)
-            assertEquals(listOf(2), api.cancelledPages)
+            assertEquals(setOf(2, 3), api.cancelledPages.toSet())
             viewModel.show(HomeSection.RECOMMEND)
+            viewModel.requestMore(19)
             advanceUntilIdle()
-            assertEquals(listOf(1, 2, 2, 3), api.pages)
-            assertEquals(6, viewModel.state.value.cards.size)
+            assertEquals(HomeSection.RECOMMEND, viewModel.state.value.section)
+            assertTrue(viewModel.state.value.cards.size >= 60)
         } finally {
             Dispatchers.resetMain()
         }
@@ -136,7 +246,7 @@ class HomeViewModelTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
         try {
-            val api = FakeGateway(itemsPerPage = 2, liveResponse = { offset ->
+            val api = FakeGateway(itemsPerPage = 20, liveResponse = { offset ->
                 delay(100)
                 val room = LiveRoom("live-$offset", "rid", "", "", null, null, "")
                 LiveRoomPage(listOf(room), offset + 12, hasMore = true)
@@ -181,6 +291,31 @@ class HomeViewModelTest {
             assertEquals(listOf(0L, 0L), api.liveOffsets)
             assertFalse(viewModel.state.value.loading)
             assertEquals(null, viewModel.state.value.error)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun localAccountKeepsUidHintAndHistoryWhenProfileVerificationFails() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val api = object : TvContentGateway by unsupportedGateway() {
+                override val localLibrary = true
+                override fun accountUidHint() = "test-account"
+                override suspend fun selfProfile(): UserProfile {
+                    delay(10)
+                    throw IOException("No owner data")
+                }
+            }
+            val viewModel = HomeViewModel(api, dispatcher)
+            viewModel.refreshProfile()
+            runCurrent()
+            val fallback = HomeProfileState.Ready(null, setOf(HomeSection.HISTORY), "test-account")
+            assertEquals(fallback, viewModel.profile.value)
+            advanceUntilIdle()
+            assertEquals(fallback, viewModel.profile.value)
         } finally {
             Dispatchers.resetMain()
         }
@@ -236,6 +371,9 @@ class HomeViewModelTest {
     private class FakeGateway(
         private val itemsPerPage: Int,
         private val liveResponse: suspend (Long) -> LiveRoomPage = { LiveRoomPage(emptyList(), it, false) },
+        private val pageDelay: (Int) -> Long = { 10L },
+        private val cachedCount: Int = 0,
+        private val recommendedPage: FakeGateway.(Int) -> List<ShortVideo> = { videos(it, itemsPerPage) },
     ) : TvContentGateway by unsupportedGateway() {
         val pages = mutableListOf<Int>()
         val cancelledPages = mutableListOf<Int>()
@@ -243,19 +381,29 @@ class HomeViewModelTest {
         var peakConcurrentRequests = 0
         private var concurrentRequests = 0
 
+        override suspend fun cachedRecommendations() = videos(0, cachedCount)
+        override fun recommendationCacheScope() = "visitor"
+        var savedRecommendations = emptyList<ShortVideo>()
+        override suspend fun saveRecommendations(videos: List<ShortVideo>, expectedScope: String?) {
+            assertEquals("visitor", expectedScope)
+            savedRecommendations = videos
+        }
+
+        fun videos(page: Int, count: Int) = List(count) { index ->
+            ShortVideo(
+                id = "$page-$index", description = "", authorName = "", authorSecUid = "",
+                authorAvatarUrl = null, playUrls = listOf("https://example.invalid/video"),
+                coverUrl = null, durationMs = 0, likeCount = 0, commentCount = 0,
+            )
+        }
+
         override suspend fun recommendations(page: Int): List<ShortVideo> {
             pages += page
             concurrentRequests++
             peakConcurrentRequests = maxOf(peakConcurrentRequests, concurrentRequests)
             try {
-                delay(10)
-                return List(itemsPerPage) { index ->
-                    ShortVideo(
-                        id = "$page-$index", description = "", authorName = "", authorSecUid = "",
-                        authorAvatarUrl = null, playUrls = listOf("https://example.invalid/video"),
-                        coverUrl = null, durationMs = 0, likeCount = 0, commentCount = 0,
-                    )
-                }
+                delay(pageDelay(page))
+                return recommendedPage(page)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 cancelledPages += page
                 throw cancelled

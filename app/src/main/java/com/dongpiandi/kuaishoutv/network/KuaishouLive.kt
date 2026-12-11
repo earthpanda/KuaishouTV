@@ -2,13 +2,20 @@ package com.dongpiandi.kuaishoutv.network
 
 import com.dongpiandi.kuaishoutv.model.LiveCategory
 import com.dongpiandi.kuaishoutv.model.LiveCategoryPage
+import com.dongpiandi.kuaishoutv.model.LiveFailureKind
 import com.dongpiandi.kuaishoutv.model.LivePlayback
 import com.dongpiandi.kuaishoutv.model.LiveQuality
+import com.dongpiandi.kuaishoutv.model.LiveResolutionException
 import com.dongpiandi.kuaishoutv.model.LiveRoom
 import com.dongpiandi.kuaishoutv.model.LiveRoomPage
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import java.util.logging.Logger
+import java.util.Collections
+import java.util.LinkedHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -27,25 +34,23 @@ internal const val KUAISHOU_LIVE_ORIGIN = "https://live.kuaishou.com/"
 
 internal class KuaishouLive {
     private val origin = KUAISHOU_LIVE_ORIGIN.toHttpUrl()
-    private val client = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
+    private val client = OkHttpClient.Builder().callTimeout(8, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false).followRedirects(false).build()
+    private val requests = Semaphore(2, true)
+    private val cooldownUntil = AtomicLong()
     private val streamCache = ConcurrentHashMap<String, CachedStreams>()
+    private val roomListings = Collections.synchronizedMap(object : LinkedHashMap<String, Listing>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Listing>?) = size > 512
+    })
+    private val logger = Logger.getLogger("KuaishouLive")
 
     suspend fun rooms(): List<LiveRoom> = withContext(Dispatchers.IO) {
-        val entries = data("home/list").objects("list").flatMap { section ->
-            section.objects("gameLiveInfo").flatMap { it.objects("liveInfo") }
-        }
-        parseRooms(entries)
+        val listing = Listing("home/list", emptyList())
+        parseRooms(loadEntries(listing), listing)
     }
 
     suspend fun categories(): List<LiveCategory> = withContext(Dispatchers.IO) {
-        data("home/category").objects("list")
-            .flatMap { it.objects("gameInfos") }
-            .sortedByDescending { it.number("roomCount") ?: 0 }
-            .mapNotNull { game ->
-                val id = game.text("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                val name = game.text("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-                LiveCategory(id, name)
-            }.distinctBy(LiveCategory::id)
+        parseLiveCategories(data("home/category"))
     }
 
     suspend fun categoryRooms(gameId: String, cursor: String?): LiveCategoryPage =
@@ -54,12 +59,14 @@ internal class KuaishouLive {
             val common = arrayOf("gameId" to gameId, "filterType" to "0", "pageSize" to "20")
             val numbered = gameId.length < 7
             val page = cursor?.toIntOrNull()?.takeIf { it > 0 } ?: 1
-            val result = if (numbered) {
-                data("gameboard/list", *common, "page" to page.toString())
+            val listing = if (numbered) {
+                Listing("gameboard/list", common.toList() + ("page" to page.toString()))
             } else {
-                data("non-gameboard/list", *common, "cursor" to cursor.orEmpty())
+                val position = if (cursor == null) "page" to "1" else "cursor" to cursor
+                Listing("non-gameboard/list", common.toList() + position)
             }
-            val rooms = parseRooms(result.objects("list"))
+            val result = data(listing.path, *listing.params.toTypedArray())
+            val rooms = parseRooms(result.objects("list"), listing)
             val next = if (result.text("hasMore") != "true" || rooms.isEmpty()) null
                 else if (numbered) (page + 1).toString()
                 else result.text("cursor")?.takeIf { it.isNotBlank() && it != cursor && it != "no_more" }
@@ -67,9 +74,10 @@ internal class KuaishouLive {
         }
 
     suspend fun hotRooms(page: Int): LiveRoomPage = withContext(Dispatchers.IO) {
-        val result = data("hot/list", "type" to "HOT", "filterType" to "0", "page" to page.toString(),
-            "pageSize" to "24", "cursor" to "")
-        val rooms = parseRooms(result.objects("list"))
+        val listing = Listing("hot/list", listOf("type" to "HOT", "filterType" to "0", "page" to page.toString(),
+            "pageSize" to "24", "cursor" to ""))
+        val result = data(listing.path, *listing.params.toTypedArray())
+        val rooms = parseRooms(result.objects("list"), listing)
         LiveRoomPage(rooms, page.toLong(), rooms.isNotEmpty() && result.text("hasMore") == "true")
     }
 
@@ -80,15 +88,45 @@ internal class KuaishouLive {
             val cached = streamCache[room.id]
             val cachedStreams = cached?.validStreams(now).orEmpty()
             val authorId = room.webRid.takeIf { it.isNotBlank() && it != room.id }
-            val needsRoomPage = forceRefresh || cachedStreams.isEmpty() || cached?.fromRoomPage == false
+            val needsRoomPage = forceRefresh || cachedStreams.isEmpty()
+            var httpCode: Int? = null
+            fun log(candidates: Int, failure: LiveResolutionException? = null) {
+                val reason = failure?.cause?.javaClass?.simpleName ?: failure?.javaClass?.simpleName ?: "none"
+                logger.info("live parse room=${room.id} author=${authorId ?: "-"} candidates=$candidates " +
+                    "http=${failure?.httpCode ?: httpCode ?: "none"} reason=$reason kind=${failure?.kind ?: "success"} " +
+                    "host=${origin.host}")
+            }
             val streams = if (authorId != null && needsRoomPage) {
                 try {
-                    val entry = loadRoom(authorId)
+                    val entry = loadRoom(authorId) { httpCode = it }
+                    val refreshed = entry.validStreams(System.currentTimeMillis())
+                    if (refreshed.isEmpty()) {
+                        throw LiveResolutionException(LiveFailureKind.NO_CANDIDATES, httpCode, roomRefreshFailed = true,
+                            cause = NoLiveCandidatesException())
+                    }
                     streamCache[room.id] = entry
-                    entry.validStreams(System.currentTimeMillis())
-                } catch (error: IOException) {
-                    if (forceRefresh || cachedStreams.isEmpty() || error is RoomOfflineException) throw error
-                    cached?.validStreams(System.currentTimeMillis()).orEmpty()
+                    refreshed
+                } catch (error: LiveResolutionException) {
+                    log(0, error)
+                    if (error.kind == LiveFailureKind.OFFLINE || error.httpCode in listOf(403, 429)) throw error
+                    val fallback = try {
+                        refreshFromListing(room)
+                    } catch (listingError: LiveHttpException) {
+                        if (listingError.code == 403 || listingError.code == 429) {
+                            val failure = LiveResolutionException(LiveFailureKind.NETWORK, listingError.code,
+                                roomRefreshFailed = true, cause = listingError)
+                            log(0, failure)
+                            throw failure
+                        }
+                        emptyList()
+                    } catch (_: IOException) {
+                        emptyList()
+                    } catch (_: IllegalArgumentException) {
+                        emptyList()
+                    }
+                    if (fallback.isEmpty()) throw error
+                    httpCode = 200
+                    fallback
                 }
             } else if (forceRefresh) {
                 emptyList()
@@ -96,32 +134,67 @@ internal class KuaishouLive {
                 cachedStreams
             }
             val index = candidateIndex.takeIf { it in streams.indices } ?: 0
-            val source = streams.getOrNull(index)
-                ?: throw IOException("直播流地址解析失败：${room.id}")
+            val source = streams.getOrNull(index) ?: run {
+                val error = LiveResolutionException(LiveFailureKind.NO_CANDIDATES, httpCode, cause = NoLiveCandidatesException())
+                log(0, error)
+                throw error
+            }
+            log(streams.size)
             LivePlayback(room.id, source.url, room.title, room.ownerName, streams.map { it.quality }, index)
         }
 
-    private fun loadRoom(authorId: String): CachedStreams {
+    private fun loadRoom(authorId: String, onHttpStatus: (Int) -> Unit): CachedStreams {
         val url = origin.newBuilder().addPathSegment("u").addPathSegment(authorId).build()
-        val html = httpGet(url, "text/html,application/xhtml+xml")
-        val state = try {
-            parseInitialState(html)
-        } catch (error: IllegalArgumentException) {
-            throw IOException("快手直播房间数据格式异常", error)
+        var status: Int? = null
+        val html = try {
+            httpGet(url, "text/html,application/xhtml+xml", referer = url.toString()) { code ->
+                status = code
+                onHttpStatus(code)
+            }
+        } catch (error: IOException) {
+            val kind = if (status == null || status == 401 || status == 403 || status == 408 || status == 429 || status >= 500) {
+                LiveFailureKind.NETWORK
+            } else LiveFailureKind.NO_CANDIDATES
+            throw LiveResolutionException(kind, status, roomRefreshFailed = true, cause = error)
         }
-        val room = state.obj("liveroom")?.objects("playList")?.firstOrNull()
-            ?: throw IOException("快手直播房间数据缺失")
-        if (room.text("isLiving") in setOf("false", "0")) throw RoomOfflineException()
-        val streams = parseLiveStreamCandidates(room.obj("liveStream") ?: throw IOException("快手直播流缺失"))
-        if (streams.isEmpty()) throw IOException("快手房间未返回播放地址")
+        val streams = try {
+            parseRoomPageStreams(html, authorId)
+        } catch (error: RoomOfflineException) {
+            throw LiveResolutionException(LiveFailureKind.OFFLINE, status, cause = error)
+        } catch (error: IllegalArgumentException) {
+            throw LiveResolutionException(LiveFailureKind.NO_CANDIDATES, status, roomRefreshFailed = true, cause = error)
+        }
+        if (streams.isEmpty()) {
+            throw LiveResolutionException(LiveFailureKind.NO_CANDIDATES, status, roomRefreshFailed = true,
+                cause = NoLiveCandidatesException())
+        }
         return CachedStreams(streams, System.currentTimeMillis(), fromRoomPage = true)
     }
 
-    private fun parseRooms(objects: List<JsonObject>): List<LiveRoom> {
+    private data class Listing(val path: String, val params: List<Pair<String, String>>)
+
+    private fun loadEntries(listing: Listing): List<JsonObject> {
+        val path = listing.path
+        val list = data(path, *listing.params.toTypedArray()).objects("list")
+        return if (path == "home/list") {
+            list.flatMap { section -> section.objects("gameLiveInfo").flatMap { it.objects("liveInfo") } }
+        } else list
+    }
+
+    private fun refreshFromListing(room: LiveRoom): List<StreamCandidate> {
+        val listing = roomListings[room.id] ?: Listing("home/list", emptyList())
+        val entry = loadEntries(listing).firstOrNull { it.text("id") == room.id } ?: return emptyList()
+        val now = System.currentTimeMillis()
+        val cache = CachedStreams(parseLiveStreamCandidates(entry), now, fromRoomPage = false)
+        return cache.validStreams(now).also { if (it.isNotEmpty()) streamCache[room.id] = cache }
+    }
+
+    private fun parseRooms(objects: List<JsonObject>, listing: Listing): List<LiveRoom> {
         val now = System.currentTimeMillis()
         streamCache.entries.removeIf { it.value.validStreams(now).isEmpty() }
         return objects.mapNotNull { entry ->
             val id = entry.text("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            roomListings[id] = listing
             val author = entry.obj("author")
             val owner = author?.text("name").orEmpty()
             val streams = parseLiveStreamCandidates(entry)
@@ -145,14 +218,29 @@ internal class KuaishouLive {
             ?.obj("data") ?: throw IOException("快手直播列表数据缺失")
     }
 
-    private fun httpGet(url: HttpUrl, accept: String): String {
+    private fun httpGet(url: HttpUrl, accept: String, referer: String = KUAISHOU_LIVE_ORIGIN, onHttpStatus: (Int) -> Unit = {}): String {
         val request = Request.Builder().url(url).header("User-Agent", KUAISHOU_UA)
-            .header("Referer", KUAISHOU_LIVE_ORIGIN).header("Accept", accept)
-            .apply { KuaishouSession.cookieHeader().takeIf { it.isNotBlank() }?.let { header("Cookie", it) } }
+            .header("Referer", referer).header("Accept", accept)
+            .apply { KuaishouSession.liveCookieHeader(url.toString()).takeIf { it.isNotBlank() }?.let { header("Cookie", it) } }
             .build()
-        return client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("快手直播请求失败（HTTP ${response.code}）")
-            response.body?.string() ?: throw IOException("快手直播接口返回空响应")
+        requests.acquire()
+        try {
+            if (android.os.SystemClock.elapsedRealtime() < cooldownUntil.get()) {
+                onHttpStatus(429)
+                throw LiveHttpException(429)
+            }
+            return client.newCall(request).execute().use { response ->
+                onHttpStatus(response.code)
+                if (response.code == 403 || response.code == 429) {
+                    val waitSeconds = (response.header("Retry-After")?.toLongOrNull() ?: 5L).coerceIn(5L, 86_400L)
+                    val until = android.os.SystemClock.elapsedRealtime() + waitSeconds * 1_000L
+                    cooldownUntil.accumulateAndGet(until, ::maxOf)
+                }
+                if (!response.isSuccessful) throw LiveHttpException(response.code)
+                response.body?.string() ?: throw IOException("快手直播接口返回空响应")
+            }
+        } finally {
+            requests.release()
         }
     }
 
@@ -161,8 +249,6 @@ internal class KuaishouLive {
         count >= 10000 -> String.format("%.1f万", count / 10000.0)
         else -> count.toString()
     }
-
-    private class RoomOfflineException : IOException("主播当前未开播")
 
     private data class CachedStreams(val streams: List<StreamCandidate>, val receivedAt: Long, val fromRoomPage: Boolean) {
         fun validStreams(now: Long): List<StreamCandidate> {
@@ -175,21 +261,52 @@ internal class KuaishouLive {
     }
 }
 
+internal fun parseLiveCategories(data: JsonObject): List<LiveCategory> =
+    data.objects("list").flatMap { it.objects("gameInfos") }
+        .sortedByDescending { it.number("roomCount") ?: 0 }
+        .mapNotNull { game ->
+            val id = game.text("id")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            val name = game.text("name")?.takeIf(String::isNotBlank) ?: return@mapNotNull null
+            LiveCategory(id, name)
+        }.distinctBy(LiveCategory::id)
+
+internal class RoomOfflineException : IOException("房间已下播")
+private class NoLiveCandidatesException : IOException("直播流解析失败（0 候选）")
+private class LiveHttpException(val code: Int) : IOException("快手直播请求失败（HTTP $code）")
+
+internal fun parseRoomPageStreams(html: String, authorId: String): List<StreamCandidate> {
+    val entries = parseInitialState(html).obj("liveroom")?.objects("playList").orEmpty()
+    val room = entries.firstOrNull { it.obj("author")?.text("id") == authorId }
+        ?: entries.singleOrNull()?.takeIf { it.obj("author")?.text("id").isNullOrBlank() }
+        ?: throw IllegalArgumentException("快手直播房间数据缺失或主播不匹配")
+    val stream = room.obj("liveStream")
+    val candidates = stream?.let(::parseLiveStreamCandidates).orEmpty()
+    val flags = listOfNotNull(room.text("isLiving"), room.text("living")).map(String::lowercase)
+    val offline = flags.none { it == "true" || it == "1" } && flags.any { it == "false" || it == "0" }
+    if (offline && candidates.isEmpty() && stream?.text("id").isNullOrBlank() &&
+        room.obj("author")?.text("id") == authorId) {
+        throw RoomOfflineException()
+    }
+    return candidates
+}
+
 private val initialStateStart = Regex("""window\.__INITIAL_STATE__\s*=\s*""")
-private val scriptToken = Regex(""""(?:[^"\\]++|\\.)*"|\bundefined\b|;""")
+private val scriptToken = Regex(""""(?:[^"\\]++|\\.)*"|\bundefined\b|;|</script\s*>""")
 
 internal fun parseInitialState(html: String): JsonObject {
     val start = initialStateStart.find(html)?.range?.last?.plus(1)
         ?: throw IllegalArgumentException("缺少直播房间状态")
-    val state = StringBuilder()
     var cursor = start
-    for (token in scriptToken.findAll(html, start)) {
-        state.append(html, cursor, token.range.first)
-        if (token.value == ";") break
-        state.append(if (token.value == "undefined") "null" else token.value)
-        cursor = token.range.last + 1
+    val state = buildString {
+        for (token in scriptToken.findAll(html, start)) {
+            append(html, cursor, token.range.first)
+            if (token.value == ";" || token.value.startsWith("</script")) return@buildString
+            append(if (token.value == "undefined") "null" else token.value)
+            cursor = token.range.last + 1
+        }
+        append(html, cursor, html.length)
     }
-    return Json.parseToJsonElement(state.toString()) as? JsonObject
+    return Json.parseToJsonElement(state) as? JsonObject
         ?: throw IllegalArgumentException("直播房间状态无效")
 }
 
@@ -249,7 +366,7 @@ private fun parseLiveStreamCandidates(stream: JsonObject): List<StreamCandidate>
         .distinctBy { it.url }
 }
 
-private data class StreamCandidate(val url: String, val priority: Int, val bitrate: Long, val quality: LiveQuality)
+internal data class StreamCandidate(val url: String, val priority: Int, val bitrate: Long, val quality: LiveQuality)
 private fun JsonObject.obj(name: String) = this[name] as? JsonObject
 private fun JsonObject.objects(name: String) = (this[name] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
 private fun JsonObject.text(name: String) = (this[name] as? JsonPrimitive)?.contentOrNull

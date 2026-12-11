@@ -2,6 +2,7 @@ package com.dongpiandi.kuaishoutv.network
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -101,8 +102,17 @@ internal object KuaishouSession {
         return "did" in names && names.any { it in setOf("kwfv1", "kwscode", "kwssectoken") }
     }
 
-    fun cookieHeader(): String = (cookiesAt(LIVE) + wwwCookies()).entries
-        .joinToString("; ") { (name, value) -> "$name=$value" }
+    fun liveCookieHeader(url: String): String = (wwwCookies().filterKeys {
+        it in setOf("did", "kwfv1", "kwscode", "kwssectoken")
+    } + cookiesAt(url)).entries.joinToString("; ") { (name, value) -> "$name=$value" }
+
+    fun networkState(context: Context): String {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val online = manager?.activeNetwork?.let { manager.getNetworkCapabilities(it) }?.hasCapability(
+            android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET,
+        ) == true
+        return if (online) "online" else "offline"
+    }
 
     fun wwwCookieHeader(): String = CookieManager.getInstance().getCookie(KUAISHOU_ORIGIN).orEmpty()
 

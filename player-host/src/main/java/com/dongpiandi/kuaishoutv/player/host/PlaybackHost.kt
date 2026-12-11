@@ -6,9 +6,11 @@ import com.dongpiandi.kuaishoutv.CardItem
 import com.dongpiandi.kuaishoutv.model.CommentPage
 import com.dongpiandi.kuaishoutv.model.DanmakuMessage
 import com.dongpiandi.kuaishoutv.model.LivePlayback
+import com.dongpiandi.kuaishoutv.model.LiveDanmakuEvent
 import com.dongpiandi.kuaishoutv.model.LiveRoom
 import com.dongpiandi.kuaishoutv.model.ShortVideo
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 /** In-process app integration carried by PlayRequest.extras. Direct URL callers omit it. */
 class PlaybackHost(
@@ -21,6 +23,11 @@ class PlaybackHost(
     val comments: suspend (String, Long) -> CommentPage,
     val danmaku: suspend (String, Long) -> List<DanmakuMessage>,
     val openAuthor: (Activity, String) -> Unit,
+    val followState: (CardItem) -> Boolean? = { null },
+    val toggleFollow: (CardItem) -> Boolean? = { null },
+    val liveCategoryName: String? = null,
+    val onLiveExit: (focusRoomId: String) -> Unit = {},
+    val liveDanmaku: (LiveRoom) -> Flow<LiveDanmakuEvent> = { emptyFlow() },
 ) : Binder() {
     companion object {
         const val EXTRA = "com.dongpiandi.kuaishoutv.player.HOST"

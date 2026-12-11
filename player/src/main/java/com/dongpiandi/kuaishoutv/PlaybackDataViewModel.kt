@@ -28,7 +28,7 @@ internal data class PlaybackCommentsState(
 
 internal class PlaybackDataViewModel(
     private val request: PlayRequest?,
-    private val host: PlaybackHost?,
+    val host: PlaybackHost?,
 ) : ViewModel() {
     private val direct = request?.let(::DirectPlayback)
     val homeFeed = host?.queue

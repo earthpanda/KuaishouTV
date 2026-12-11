@@ -13,6 +13,7 @@ import com.dongpiandi.kuaishoutv.model.UserProfile
 import com.dongpiandi.kuaishoutv.network.ContentSessionExpiredException
 import com.dongpiandi.kuaishoutv.network.FeedRequestTimeoutException
 import com.dongpiandi.kuaishoutv.network.RecommendationPageEndedException
+import java.io.IOException
 import java.util.logging.Logger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,6 +25,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -57,6 +59,7 @@ internal data class HomePageState(
     val recommendationRefreshing: Boolean = false,
     val recommendationRefreshId: Long = 0,
     val recommendationUpdated: Int? = null,
+    val recommendationSilentRefresh: Boolean = false,
 )
 
 internal sealed interface HomeProfileState {
@@ -65,7 +68,11 @@ internal sealed interface HomeProfileState {
     data object SignIn : HomeProfileState
     data object SessionExpired : HomeProfileState
     data object Failed : HomeProfileState
-    data class Ready(val profile: UserProfile, val sections: Set<HomeSection>) : HomeProfileState
+    data class Ready(
+        val profile: UserProfile?,
+        val sections: Set<HomeSection>,
+        val accountUidHint: String? = null,
+    ) : HomeProfileState
 }
 
 internal class HomeViewModel(
@@ -76,9 +83,12 @@ internal class HomeViewModel(
 
     private companion object {
         val timingLogger: Logger = Logger.getLogger("LanternHttpTiming")
+        val liveLogger: Logger = Logger.getLogger("KuaishouLive")
         const val LIVE_PREFETCH_DELAY_MS = 150L
         const val LIVE_PREFETCH_MAX_AGE_NS = 60_000_000_000L
         const val RECOMMENDATION_START_COUNT = 20
+        const val RECOMMENDATION_BUFFER = 40
+        const val RECOMMENDATION_BATCH = 20
         const val RECOMMENDATION_START_ATTEMPTS = 18
         const val RECOMMENDATION_START_TIMEOUT_MS = 26_000L
     }
@@ -91,11 +101,13 @@ internal class HomeViewModel(
         var state = HomePageState(section, keyword = keyword, liveCategoryId = liveCategoryId)
         var remainingInitialPages = if (section == HomeSection.LIVE && liveCategoryId == null) INITIAL_FEED_PAGES else 1
         var recommendationPage = 1
-        var duplicateRecommendationPages = 0
-        var recommendationResetPending = false
+        var emptyRecommendationPages = 0
+        var lastSeenRecommendationId: String? = null
+        var refreshAfterLoad = false
         var recommendationStaged = emptyList<CardItem>()
         var recommendationCacheChecked = false
-        var recommendationPublicChecked = false
+        var recommendationCacheScope: String? = null
+        var recommendationFirstPageValidated = false
         var cursor = 0L
         var opaqueCursor: String? = null
         var liveCategoryPage = 1
@@ -120,6 +132,8 @@ internal class HomeViewModel(
     private val cachedFeeds = mutableMapOf<HomeSection, Page>()
     private val mutableLiveCategories = MutableStateFlow<List<LiveCategory>>(emptyList())
     val liveCategories = mutableLiveCategories.asStateFlow()
+    private val mutableLiveCategoryError = MutableStateFlow(false)
+    val liveCategoryError = mutableLiveCategoryError.asStateFlow()
     private var categoriesJob: Job? = null
     private val accountPages = mutableMapOf<HomeSection, Page>()
     private val mutableState = MutableStateFlow(HomePageState())
@@ -131,6 +145,7 @@ internal class HomeViewModel(
     private var livePrefetch: Page? = null
     private var profileJob: Job? = null
     private var recommendationRefreshId = 0L
+    private var lastNetworkState = ""
 
     fun refreshProfile() {
         if (profileJob?.isActive == true) return
@@ -139,9 +154,20 @@ internal class HomeViewModel(
             try {
                 mutableProfile.value = if (api.localLibrary) {
                     accountPages.clear()
-                    val localProfile = if (api.hasSession()) api.selfProfile() else
-                        UserProfile("本机观看记录", "", "", null, 0, 0, 0, 0, "")
-                    HomeProfileState.Ready(localProfile, setOf(HomeSection.HISTORY))
+                    // 「最近观看」与「我的收藏」都是本机数据，未登录也要能看到。
+                    val sections = setOf(HomeSection.HISTORY, HomeSection.FAVORITES)
+                    api.accountUidHint()?.let {
+                        mutableProfile.value = HomeProfileState.Ready(null, sections, it)
+                    }
+                    val localProfile = try {
+                        api.selfProfile()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
+                    }
+                    HomeProfileState.Ready(localProfile, sections,
+                        if (localProfile == null) api.accountUidHint() else null)
                 } else if (api.hasSession()) {
                     val user = requestMutex.withLock { api.selfProfile() }
                     val available = loadAccountSections(user.secUid)
@@ -205,6 +231,8 @@ internal class HomeViewModel(
         }
         val next = when {
             liveCategoryId != null -> Page(section, keyword, accountUid, liveCategoryId)
+            // 收藏是本机数据，内容随时可能变化，每次进入都重新读取，避免展示过期缓存。
+            section == HomeSection.FAVORITES -> Page(section, keyword, accountUid)
             section.continuesInPlayer -> cachedFeeds.getOrPut(section) { Page(section, keyword, accountUid) }
             section in HomeSection.accountSections -> accountPages[section] ?: Page(section, keyword, accountUid)
             else -> Page(section, keyword, accountUid)
@@ -220,14 +248,17 @@ internal class HomeViewModel(
 
     fun loadLiveCategories() {
         if (mutableLiveCategories.value.isNotEmpty() || categoriesJob?.isActive == true) return
+        mutableLiveCategoryError.value = false
         categoriesJob = viewModelScope.launch {
             try {
                 val categories = api.liveCategories()
                 mutableLiveCategories.value = categories
+                mutableLiveCategoryError.value = categories.isEmpty()
                 timingLogger.info("live categories=${categories.size}")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
+                mutableLiveCategoryError.value = true
                 timingLogger.warning("live categories failed ${error.message}")
             }
         }
@@ -271,7 +302,8 @@ internal class HomeViewModel(
         page.loadJob?.cancel()
         page.loadJob = null
         page.pendingEndIndex = null
-        update(page, page.state.copy(loading = false, recommendationRefreshing = false))
+        page.refreshAfterLoad = false
+        update(page, page.state.copy(loading = false, recommendationRefreshing = false, recommendationSilentRefresh = false))
     }
 
     fun retryEmptyFeed() {
@@ -281,10 +313,17 @@ internal class HomeViewModel(
         }
     }
 
+    fun retryLiveFeed() {
+        val active = page?.takeIf { it.section == HomeSection.LIVE } ?: return
+        if (!active.state.loading && (active.state.error != null || active.state.cards.isEmpty())) {
+            load(active, active.remainingInitialPages.coerceAtLeast(1))
+        }
+    }
+
     fun refreshRecommendations(): Boolean {
         val active = page?.takeIf { it.section == HomeSection.RECOMMEND } ?: return false
-        if (active.state.loading) return false
-        load(active, 1, explicitRefresh = true)
+        if (active.state.loading) active.refreshAfterLoad = true
+        else load(active, 1, explicitRefresh = true)
         return true
     }
 
@@ -293,25 +332,16 @@ internal class HomeViewModel(
         if (!active.state.loading) load(active, active.remainingInitialPages.coerceAtLeast(1))
     }
 
-    fun retryRecommendationAfterWarmup() {
-        val active = page?.takeIf { it.section == HomeSection.RECOMMEND } ?: return
-        viewModelScope.launch {
-            active.loadJob?.join()
-            if (page !== active || active.state.loading) return@launch
-            if (active.state.error != null && active.remainingInitialPages > 0) {
-                timingLogger.info("recommend warmup retry page=${active.recommendationPage}")
-                load(active, active.remainingInitialPages)
-            } else {
-                retryEmptyFeed()
-            }
-        }
-    }
-
     fun requestMore(lastSeenIndex: Int) {
         val active = page ?: return
         if (!active.state.hasMore || lastSeenIndex < 0) return
+        if (active.section == HomeSection.RECOMMEND) {
+            active.lastSeenRecommendationId = active.state.cards.getOrNull(lastSeenIndex)?.id
+            if (!active.state.loading && active.state.error == null && nearEnd(active, lastSeenIndex)) load(active, 1)
+            return
+        }
         if (active.state.loading) {
-            if (active.remainingInitialPages > 0 || active.section == HomeSection.RECOMMEND) {
+            if (active.remainingInitialPages > 0) {
                 active.pendingEndIndex = maxOf(active.pendingEndIndex ?: lastSeenIndex, lastSeenIndex)
             }
             return
@@ -322,7 +352,8 @@ internal class HomeViewModel(
     private fun nearEnd(page: Page, lastSeenIndex: Int): Boolean {
         if (page.section != HomeSection.RECOMMEND) return isNearFeedEnd(page.state.cards.size, lastSeenIndex)
         val rows = (page.state.cards.size + VIDEO_GRID_COLUMNS - 1) / VIDEO_GRID_COLUMNS
-        return lastSeenIndex >= 0 && lastSeenIndex / VIDEO_GRID_COLUMNS >= rows - 3
+        return lastSeenIndex >= 0 && (lastSeenIndex / VIDEO_GRID_COLUMNS >= rows - 6 ||
+            page.state.cards.size - lastSeenIndex - 1 < RECOMMENDATION_BUFFER)
     }
 
     private fun pagesToRequest(page: Page) = when {
@@ -338,27 +369,21 @@ internal class HomeViewModel(
             recommendationUpdated = null))
         active.loadJob = viewModelScope.launch(start = CoroutineStart.LAZY) {
             try {
-                if (active.section == HomeSection.RECOMMEND && active.state.cards.isEmpty()) {
-                    prepareRecommendations(active, explicitRefresh)
+                if (active.section == HomeSection.RECOMMEND) {
+                    val shouldContinue = if (!active.recommendationFirstPageValidated || active.state.cards.isEmpty()) {
+                        prepareRecommendations(active, explicitRefresh)
+                    } else if (explicitRefresh) {
+                        resetRecommendations(active, explicit = true, allowEmpty = true)
+                    } else true
+                    if (shouldContinue) fillRecommendationBuffer(active)
+                    update(active, active.state.copy(loading = false, recommendationRefreshing = false))
                     return@launch
-                }
-                if (explicitRefresh || active.recommendationResetPending) {
-                    resetRecommendations(active, explicitRefresh)
-                    return@launch
-                }
-                if (active.section == HomeSection.RECOMMEND && active.recommendationStaged.isNotEmpty()) {
-                    val cards = appendUniqueFeedItems(active.state.cards, active.recommendationStaged) { it.id }
-                    active.recommendationStaged = emptyList()
-                    if (cards.size > active.state.cards.size) {
-                        update(active, active.state.copy(cards = cards, loading = false))
-                        return@launch
-                    }
                 }
                 if (delayMs > 0) delay(delayMs)
                 var batchSize = count
                 batches@ do {
                     var index = 1
-                    while (index <= batchSize || active.duplicateRecommendationPages == 1) {
+                    while (index <= batchSize) {
                         val started = System.nanoTime()
                         val oldCards = active.state.cards
                         val mutex = if (active.section.continuesInPlayer) active.requestMutex else requestMutex
@@ -381,25 +406,6 @@ internal class HomeViewModel(
                         if (active.liveCategoryId != null) active.liveCategoryPage++
                         active.searchId = result.searchId
                         active.searchBacktrace = result.searchBacktrace
-                        if (active.section == HomeSection.RECOMMEND) {
-                            val requestedPage = active.recommendationPage++
-                            val added = cards.size - oldCards.size
-                            active.duplicateRecommendationPages =
-                                if (result.cards.isNotEmpty() && added == 0) active.duplicateRecommendationPages + 1 else 0
-                            val endReason = result.recommendationEndReason ?: when {
-                                result.cards.isEmpty() -> "empty"
-                                active.duplicateRecommendationPages >= 2 -> "duplicate-twice"
-                                else -> null
-                            }
-                            timingLogger.info("recommend page=$requestedPage received=${result.cards.size} added=$added total=${cards.size}")
-                            if (endReason != null) {
-                                timingLogger.info("recommend reset from=$requestedPage reason=$endReason")
-                                active.recommendationResetPending = true
-                                active.pendingEndIndex = null
-                                resetRecommendations(active, explicitRefresh = false)
-                                return@launch
-                            }
-                        }
                         if (active.remainingInitialPages > 0) active.remainingInitialPages--
                         update(active, active.state.copy(cards = cards, hasMore = result.hasMore,
                             noNewCards = cards.size == oldCards.size))
@@ -424,110 +430,204 @@ internal class HomeViewModel(
             } catch (error: Exception) {
                 active.pendingEndIndex = null
                 update(active, active.state.copy(loading = false,
-                    recommendationRefreshing = false,
+                    recommendationRefreshing = false, recommendationSilentRefresh = false,
                     error = error.message ?: "网络或平台暂不可用",
                     loginExpired = error is ContentSessionExpiredException,
                     requestTimedOut = error is FeedRequestTimeoutException))
+            } finally {
+                if (coroutineContext[Job]?.isCancelled == false && active.refreshAfterLoad) {
+                    active.refreshAfterLoad = false
+                    load(active, 1, explicitRefresh = true)
+                }
             }
         }.also { it.start() }
     }
 
-    private suspend fun prepareRecommendations(active: Page, explicitRefresh: Boolean) {
+    private data class RecommendationResponse(val page: Int, val result: Result?, val error: Exception? = null)
+
+    private fun recommendationBatch(first: Int, count: Int) = channelFlow {
+        for (requested in first until first + count) launch {
+            val response = try {
+                RecommendationResponse(requested, fetchRecommendations(requested))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                RecommendationResponse(requested, null, error)
+            }
+            send(response)
+        }
+    }
+
+    private suspend fun prepareRecommendations(active: Page, explicitRefresh: Boolean): Boolean {
         val started = System.nanoTime()
-        if (!explicitRefresh && !active.recommendationCacheChecked) {
+        if (!active.recommendationCacheChecked) {
+            active.recommendationCacheScope = api.recommendationCacheScope()
             active.recommendationCacheChecked = true
             val cached = api.cachedRecommendations().mapNotNull(::cardForVideo).distinctBy { it.id }
-            if (cached.size >= RECOMMENDATION_START_COUNT) {
-                active.remainingInitialPages = 0
-                update(active, active.state.copy(cards = cached.take(RECOMMENDATION_START_COUNT), loading = false))
-                timingLogger.info("recommend startup source=cache total=$RECOMMENDATION_START_COUNT elapsed=${(System.nanoTime() - started) / 1_000_000}ms")
-                return
+            if (cached.isNotEmpty()) {
+                update(active, active.state.copy(
+                    cards = cached,
+                    recommendationSilentRefresh = !explicitRefresh,
+                ))
+                timingLogger.info("recommend startup source=cache total=${cached.size} elapsed=${(System.nanoTime() - started) / 1_000_000}ms")
             }
         }
+        if (active.state.cards.isNotEmpty()) {
+            if (!explicitRefresh) update(active, active.state.copy(recommendationSilentRefresh = true))
+            try {
+                resetRecommendations(active, explicit = explicitRefresh, quiet = !explicitRefresh)
+                active.remainingInitialPages = 0
+            } finally {
+                update(active, active.state.copy(recommendationSilentRefresh = false))
+            }
+            return true
+        }
+        var reachedEnd = false
         val ready = withTimeoutOrNull(RECOMMENDATION_START_TIMEOUT_MS) {
-            if (!active.recommendationPublicChecked && active.recommendationStaged.isEmpty()) {
-                active.recommendationPublicChecked = true
-                val publicCards = withTimeoutOrNull(3_500L) {
-                    try {
-                        api.publicRecommendations().mapNotNull(::cardForVideo)
-                    } catch (_: java.io.IOException) {
-                        emptyList()
-                    }
-                }.orEmpty()
-                active.recommendationStaged = publicCards.distinctBy { it.id }
-                timingLogger.info("recommend prime public page=1 staged=${active.recommendationStaged.size}")
+            if (!active.recommendationFirstPageValidated || explicitRefresh) {
+                val firstPage = fetchRecommendationStartPage(active)
+                active.recommendationStaged = firstPage.distinctBy { it.id }
+                timingLogger.info("recommend prime page=1 staged=${active.recommendationStaged.size}")
             }
             var attempts = 0
-            while (active.recommendationStaged.size < RECOMMENDATION_START_COUNT &&
-                attempts++ < RECOMMENDATION_START_ATTEMPTS
-            ) {
-                val requested = active.recommendationPage
-                val response = active.requestMutex.withLock { fetchRecommendations(requested) }
-                val retained = active.recommendationStaged
-                val cards = appendUniqueFeedItems(retained, response.cards) { it.id }
-                active.recommendationStaged = cards
-                active.duplicateRecommendationPages =
-                    if (response.hasMore && cards.size == retained.size) active.duplicateRecommendationPages + 1 else 0
-                if (!response.hasMore || active.duplicateRecommendationPages >= 2) {
-                    active.recommendationPage = 1
-                    active.duplicateRecommendationPages = 0
-                    delay(250)
-                } else {
-                    active.recommendationPage++
+            while (active.recommendationStaged.size < RECOMMENDATION_START_COUNT && attempts < RECOMMENDATION_START_ATTEMPTS) {
+                attempts += if (active.emptyRecommendationPages == 0) 2 else 1
+                reachedEnd = loadRecommendationBatch(active) { response, cards ->
+                    val before = active.recommendationStaged.size
+                    active.recommendationStaged = appendUniqueFeedItems(active.recommendationStaged, cards) { it.id }
+                    timingLogger.info("recommend prime page=${response.page} received=${cards.size} staged=${active.recommendationStaged.size}")
+                    active.recommendationStaged.size - before
                 }
-                timingLogger.info("recommend prime page=$requested received=${response.cards.size} staged=${cards.size}")
+                if (reachedEnd) break
             }
-            active.recommendationStaged.size >= RECOMMENDATION_START_COUNT
+            active.recommendationStaged.size >= RECOMMENDATION_START_COUNT ||
+                reachedEnd && active.recommendationStaged.isNotEmpty()
         } ?: false
-        if (!ready) throw java.io.IOException("暂未凑齐 20 条推荐")
+        if (!ready) throw IOException("暂未凑齐 20 条推荐")
         val first = active.recommendationStaged.take(RECOMMENDATION_START_COUNT)
         active.recommendationStaged = active.recommendationStaged.drop(RECOMMENDATION_START_COUNT)
         active.remainingInitialPages = 0
         update(active, active.state.copy(
-            cards = first, loading = false, recommendationRefreshing = false,
+            cards = first,
+            recommendationRefreshing = false,
             recommendationRefreshId = if (explicitRefresh) ++recommendationRefreshId else active.state.recommendationRefreshId,
         ))
         timingLogger.info("recommend startup source=network total=${first.size} elapsed=${(System.nanoTime() - started) / 1_000_000}ms")
-        api.saveRecommendations(first.mapNotNull { it.video })
+        persistRecommendations(active)
+        if (reachedEnd) resetRecommendations(active, explicit = false, allowEmpty = true)
+        return !reachedEnd
     }
 
-    private suspend fun resetRecommendations(active: Page, explicitRefresh: Boolean) {
-        var response = active.requestMutex.withLock { fetchRecommendations(1) }
+    private suspend fun fillRecommendationBuffer(active: Page) {
+        val initialSize = active.state.cards.size
+        val staged = active.recommendationStaged
+        active.recommendationStaged = emptyList()
+        if (staged.isNotEmpty()) appendRecommendations(active, staged)
+        var lastFailure: Exception? = null
+        var receivedResponse = false
+        repeat(4) {
+            val beforeBatch = active.state.cards
+            val reachedEnd = loadRecommendationBatch(active, onFailure = { response ->
+                lastFailure = response.error
+                timingLogger.info("recommend page=${response.page} skipped failure=${response.error?.javaClass?.simpleName}")
+            }) { response, cards ->
+                val result = response.result
+                receivedResponse = receivedResponse || result != null
+                val added = appendRecommendations(active, cards)
+                timingLogger.info("recommend page=${response.page} received=${cards.size} added=$added total=${active.state.cards.size}")
+                added
+            }
+            if (active.state.cards !== beforeBatch) persistRecommendations(active)
+            if (reachedEnd) {
+                resetRecommendations(active, explicit = false, allowEmpty = true)
+                return
+            }
+            val lastSeen = active.state.cards.indexOfFirst { it.id == active.lastSeenRecommendationId }
+            val buffered = active.state.cards.size - lastSeen - 1
+            if (active.state.cards.size - initialSize >= RECOMMENDATION_BATCH && buffered >= RECOMMENDATION_BUFFER) return
+        }
+        if (!receivedResponse && active.state.cards.size == initialSize) lastFailure?.let { throw it }
+    }
+
+    private suspend fun loadRecommendationBatch(
+        active: Page,
+        onFailure: (RecommendationResponse) -> Unit = {},
+        onPage: (RecommendationResponse, List<CardItem>) -> Int,
+    ): Boolean {
+        var nextResult = active.recommendationPage
+        val count = if (active.emptyRecommendationPages == 0) 2 else 1
+        active.recommendationPage += count
+        val noNewByPage = mutableMapOf<Int, Boolean>()
+        var reachedEnd = false
+        recommendationBatch(nextResult, count).collect { response ->
+            noNewByPage[response.page] = response.result?.let { onPage(response, it.cards) == 0 } ?: false
+            if (response.result == null) onFailure(response)
+            while (noNewByPage.containsKey(nextResult)) {
+                val noNew = noNewByPage.remove(nextResult) == true
+                active.emptyRecommendationPages = if (noNew) active.emptyRecommendationPages + 1 else 0
+                if (active.emptyRecommendationPages >= 2) {
+                    timingLogger.info("recommend reset from=$nextResult reason=two-empty-or-duplicates")
+                    reachedEnd = true
+                    return@collect
+                }
+                nextResult++
+            }
+        }
+        return reachedEnd
+    }
+
+    private fun appendRecommendations(active: Page, incoming: List<CardItem>): Int {
+        val existing = active.state.cards
+        val cards = appendUniqueFeedItems(existing, incoming) { it.id }
+        val added = cards.size - existing.size
+        if (added > 0) update(active, active.state.copy(cards = cards, noNewCards = false))
+        return added
+    }
+
+    private suspend fun resetRecommendations(
+        active: Page,
+        explicit: Boolean,
+        quiet: Boolean = false,
+        allowEmpty: Boolean = false,
+    ): Boolean {
         val oldCards = active.state.cards
-        if (!explicitRefresh && response.cards.isEmpty()) {
-            timingLogger.info("recommend reset page=1 empty, retrying once total=${oldCards.size}")
-            delay(650)
-            response = active.requestMutex.withLock { fetchRecommendations(1) }
-        }
-        if (!explicitRefresh && response.cards.isEmpty() && oldCards.isNotEmpty()) {
-            active.pendingEndIndex = null
-            timingLogger.info("recommend reset page=1 received=0 total=${oldCards.size}, waiting for navigation")
-            update(active, active.state.copy(loading = false, hasMore = true, noNewCards = true))
-            return
-        }
-        if (response.recommendationEndReason != null || response.cards.isEmpty() && oldCards.isEmpty()) {
-            throw java.io.IOException("暂时没有新推荐，请重试")
-        }
-        val cards = withContext(mappingDispatcher) {
-            val existingIds = oldCards.mapTo(HashSet()) { it.id }
-            response.cards.filter { existingIds.add(it.id) } + oldCards
-        }
-        active.recommendationPage = 2
-        active.duplicateRecommendationPages = 0
-        active.recommendationResetPending = false
-        active.remainingInitialPages = 0
-        active.pendingEndIndex = null
-        val added = cards.size - oldCards.size
-        timingLogger.info("recommend reset page=1 received=${response.cards.size} added=$added total=${cards.size} explicit=$explicitRefresh")
+        val firstPage = fetchRecommendationStartPage(active, allowEmpty)
+        val seen = oldCards.mapTo(HashSet()) { it.id }
+        val inserted = firstPage.filter { seen.add(it.id) }
+        val refreshed = firstPage.associateBy { it.id }
+        val cards = inserted + oldCards.map { refreshed[it.id] ?: it }
+        timingLogger.info("recommend reset page=1 received=${firstPage.size} added=${inserted.size} total=${cards.size} explicit=$explicit quiet=$quiet")
         update(active, active.state.copy(
             cards = cards,
-            loading = false,
-            hasMore = true,
-            noNewCards = cards.size == oldCards.size,
+            hasMore = firstPage.isNotEmpty(),
+            noNewCards = firstPage.isEmpty(),
             recommendationRefreshing = false,
-            recommendationRefreshId = if (explicitRefresh) ++recommendationRefreshId else active.state.recommendationRefreshId,
-            recommendationUpdated = added,
+            recommendationRefreshId = if (explicit) ++recommendationRefreshId else active.state.recommendationRefreshId,
+            recommendationUpdated = if (quiet) null else inserted.size,
         ))
+        if (firstPage.isNotEmpty()) persistRecommendations(active)
+        return firstPage.isNotEmpty()
+    }
+
+    private suspend fun persistRecommendations(active: Page) {
+        api.saveRecommendations(active.state.cards.mapNotNull { it.video }, active.recommendationCacheScope)
+    }
+
+    private suspend fun fetchRecommendationStartPage(active: Page, allowEmpty: Boolean = false): List<CardItem> {
+        active.recommendationPage = 1
+        active.recommendationFirstPageValidated = false
+        val result = fetchRecommendations(1)
+        if (result.cards.isEmpty() && (!allowEmpty || result.recommendationEndReason != null)) {
+            throw IOException("快手推荐第 1 页暂不可用")
+        }
+        active.emptyRecommendationPages = 0
+        if (result.cards.isEmpty()) {
+            active.recommendationFirstPageValidated = true
+            return emptyList()
+        }
+        active.recommendationPage = 2
+        active.recommendationFirstPageValidated = true
+        return result.cards
     }
 
     private fun update(page: Page, state: HomePageState) {
@@ -552,12 +652,12 @@ internal class HomeViewModel(
         if (gameId != null) {
             val response = api.liveCategoryRooms(gameId, page.opaqueCursor)
             val name = liveCategories.value.firstOrNull { it.id == gameId }?.name ?: gameId
-            android.util.Log.i("KuaishouLive", "category=$name page=${page.liveCategoryPage} rooms=${response.rooms.size}")
+            liveLogger.info("category=$name page=${page.liveCategoryPage} rooms=${response.rooms.size}")
             return Result(response.rooms.map(::liveCard), response.nextCursor != null, opaqueCursor = response.nextCursor)
         }
         val cursor = page.cursor
         val response = api.liveRoomsPage(cursor)
-        android.util.Log.i("KuaishouLive", "category=热门 page=${cursor + 1} rooms=${response.rooms.size}")
+        liveLogger.info("category=热门 page=${cursor + 1} rooms=${response.rooms.size}")
         val next = nextLivePageOffset(cursor, response.nextOffset, response.hasMore, response.rooms.size)
         return Result(response.rooms.map(::liveCard), hasMore = next != null, cursor = next ?: cursor)
     }
@@ -575,7 +675,10 @@ internal class HomeViewModel(
             Result(response.videos.mapNotNull(::cardForVideo), hasMore, response.cursor, response.searchId, response.backtrace)
         }
         else -> {
-            check(api.hasSession() || api.localLibrary && page.section == HomeSection.HISTORY) { "请先登录" }
+            check(
+                    api.hasSession() ||
+                        api.localLibrary && page.section in setOf(HomeSection.HISTORY, HomeSection.FAVORITES)
+                ) { "请先登录" }
             val response = when (page.section) {
                 HomeSection.FAVORITES -> api.favorites(page.cursor)
                 HomeSection.HISTORY -> api.history(page.cursor)
@@ -588,10 +691,19 @@ internal class HomeViewModel(
     }
 
     private suspend fun fetchRecommendations(page: Int): Result = try {
+        val networkState = runCatching { api.networkState() }.getOrDefault("unknown")
+        if (networkState != lastNetworkState) {
+            lastNetworkState = networkState
+            timingLogger.info("net state=$networkState")
+        }
+        timingLogger.info("reco decide reason=network page=$page")
         val cards = api.recommendations(page).mapNotNull(::cardForVideo)
         Result(cards, hasMore = cards.isNotEmpty())
     } catch (ended: RecommendationPageEndedException) {
         Result(emptyList(), hasMore = false, recommendationEndReason = "result=${ended.result}")
+    } catch (error: IOException) {
+        timingLogger.info("reco decide reason=cache-or-network-error page=$page type=${error.javaClass.simpleName}")
+        throw error
     }
 
     private suspend fun accountUid(page: Page): String {

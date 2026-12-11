@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.app.AlertDialog
 import android.graphics.SurfaceTexture
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -16,6 +17,8 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.Gravity
 import android.widget.FrameLayout
+import android.widget.EditText
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.StringRes
 import androidx.core.view.isVisible
@@ -39,6 +42,8 @@ import com.ai.playback.PlaybackErrorCode
 import com.ai.playback.PlaybackFailure
 import com.ai.playback.PlaybackSnapshot
 import com.ai.playback.SeekMode
+import com.dongpiandi.kuaishoutv.data.FavoriteEntry
+import com.dongpiandi.kuaishoutv.data.FavoriteStore
 import com.dongpiandi.kuaishoutv.player.R
 import com.dongpiandi.kuaishoutv.player.databinding.ActivityTvPlayerBinding
 import com.dongpiandi.kuaishoutv.player.host.databinding.ItemPlayerRowBinding
@@ -58,8 +63,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
 import kotlinx.coroutines.flow.first
-import com.dongpiandi.kuaishoutv.model.DanmakuMessage
+import com.dongpiandi.kuaishoutv.model.LiveFailureKind
 import com.dongpiandi.kuaishoutv.model.LivePlayback
+import com.dongpiandi.kuaishoutv.model.LiveRoom
+import com.dongpiandi.kuaishoutv.model.LiveResolutionException
 import com.dongpiandi.kuaishoutv.model.ShortComment
 import com.dongpiandi.kuaishoutv.data.PlaybackPreferences
 import com.dongpiandi.kuaishoutv.data.appendUniqueFeedItems
@@ -92,10 +99,6 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     private var pendingAdvanceId: String? = null
     private var handledEnd = false
     private var activeItem: CardItem? = null
-    private var danmakuEnabled = false
-    private var danmakuMessages = emptyList<DanmakuMessage>()
-    private var lastDanmakuPosition = -1L
-    private var danmakuJob: Job? = null
     private var lastProgressSave = 0L
     private var restoreMs = 0L
     private var restored = false
@@ -142,12 +145,28 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     private var speedApplied = false
     private var selectedLiveCandidate = 0
     private var livePlayback: LivePlayback? = null
+    private val liveFailures = LivePlaybackFailures()
+    private var lastLiveSwitchAtMs: Long? = null
+    private var fillPicture = false
+    private var initialLiveRoomId: String? = null
+    private var liveWatchingCount: String? = null
+    private var liveDanmakuJob: Job? = null
+    private var liveDanmakuExhausted = false
+    private var liveDanmakuBlockedWords = emptySet<String>()
 
     private fun controlActions(): List<View> = listOf(
-        binding.actionNext, binding.actionComments, binding.actionAuthor, binding.actionDanmaku,
-        binding.actionLiveRefresh, binding.actionLiveQuality,
+        binding.actionFavorite, binding.actionNext, binding.actionComments, binding.actionAuthor,
+        binding.actionFormat, binding.actionFollow,
+    )
+    private fun liveActions(): List<View> = listOf(
+        binding.liveActionFollow, binding.liveActionPause, binding.actionLiveRefresh,
+        binding.liveActionDanmaku, binding.liveActionDanmakuSettings, binding.actionLiveQuality,
+        binding.liveActionAspect, binding.liveActionChannels,
     )
     private var lastFocusedAction: View? = null
+
+    /** 本地收藏存储（点播专用，与"我的"页共用同一份数据）。 */
+    private val favoriteStore by lazy { FavoriteStore(this) }
 
     private fun retirePlayer(target: AndroidPlayer): StopWait {
         stopWait?.takeIf { it.player === target }?.let { return it }
@@ -165,11 +184,12 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         if (playbackData.items.isEmpty()) { finish(); return }
         items = playbackData.items
         itemIndex = playbackData.index
+        initialLiveRoomId = savedInstanceState?.getString("initialLiveRoomId") ?: items.getOrNull(itemIndex)?.liveRoom?.id
         binding = ActivityTvPlayerBinding.inflate(layoutInflater)
         binding.video.surfaceTextureListener = this
         setContentView(binding.root)
         playbackPreferences = PlaybackPreferences(this)
-        danmakuEnabled = playbackPreferences.danmakuEnabled
+        liveDanmakuBlockedWords = playbackPreferences.liveDanmakuBlockedWords
         applyDanmakuAppearance()
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         binding.videoFrame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> placePicture() }
@@ -189,7 +209,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             }
         })
         binding.root.requestFocus()
-        controlActions().forEach { view ->
+        (controlActions() + liveActions()).forEach { view ->
             view.setOnFocusChangeListener { _, focused ->
                 if (focused) lastFocusedAction = view
             }
@@ -199,10 +219,30 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         binding.actionNext.setOnClickListener { binding.root.requestFocus(); changeVideo(1) }
         binding.actionComments.setOnClickListener { activeItem?.let { handleAction(0, it) } }
         binding.actionAuthor.setOnClickListener { activeItem?.let { handleAction(1, it) } }
-        binding.actionDanmaku.setOnClickListener { activeItem?.let { handleAction(8, it) } }
-        binding.actionLiveRefresh.setOnClickListener { binding.root.requestFocus(); startItem() }
+        binding.actionLiveRefresh.setOnClickListener { binding.root.requestFocus(); startItem(refreshLive = true) }
         binding.actionLiveQuality.setOnClickListener { openLiveQuality() }
-        binding.settingsHint.setOnClickListener { openActions() }
+        binding.liveActionPause.setOnClickListener { togglePlayback() }
+        binding.liveActionDanmaku.setOnClickListener { activeItem?.let(::toggleDanmaku) }
+        binding.liveActionDanmakuSettings.setOnClickListener { openLiveDanmakuSettings() }
+        binding.liveActionAspect.setOnClickListener { openAspectChoices() }
+        binding.liveActionChannels.setOnClickListener { openLiveChannels() }
+        binding.liveActionFollow.setOnClickListener { toggleLiveFollow() }
+        binding.actionFormat.setOnClickListener { openFormatActions() }
+        binding.actionFollow.setOnClickListener {
+            activeItem?.let { item ->
+                playbackData.host?.toggleFollow?.invoke(item)
+                bindFollowAction(item)
+            }
+        }
+        binding.settingsHint.setOnClickListener { openMenu() }
+        // 直播不显示底部控制条（只用右侧 menu）；点播保留原有底部按键，仅新增"收藏"。
+        binding.liveActions.isVisible = false
+        binding.actionFollow.isVisible = false
+        binding.liveActionFollow.isVisible = false
+        binding.actionFavorite.setOnClickListener { activeItem?.let(::toggleFavorite) }
+        bindFavoriteAction()
+        binding.playbackRetry.setOnClickListener { startItem(refreshLive = true) }
+        binding.playbackReturnList.setOnClickListener { exitPlayback(focusCurrent = true) }
         binding.commentRetry.setOnClickListener { playbackData.loadComments() }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) { playbackData.comments.collect(::renderComments) }
@@ -211,10 +251,12 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             override fun handleOnBackPressed() {
                 when {
                     panel == "choices" -> openActions()
+                    panel == "speed" || (panel == "aspect" && activeItem?.live == false) -> openFormatActions()
+                    panel == "liveDanmakuValue" -> openLiveDanmakuSettings()
                     panel.isNotEmpty() -> closePanel()
                     remoteSeek != null -> cancelRemoteSeek()
                     binding.bottomControls.visibility == View.VISIBLE -> setControls(false)
-                    else -> finish()
+                    else -> exitPlayback()
                 }
             }
         })
@@ -226,7 +268,18 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         }
     }
 
-    private fun startItem() {
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("initialLiveRoomId", initialLiveRoomId)
+    }
+
+    private fun exitPlayback(focusCurrent: Boolean = false) {
+        val roomId = if (focusCurrent) activeItem?.liveRoom?.id else initialLiveRoomId
+        roomId?.let { playbackData.host?.onLiveExit?.invoke(it) }
+        finish()
+    }
+
+    private fun startItem(refreshLive: Boolean = false) {
         val item = items.getOrNull(itemIndex) ?: return
         pendingAdvanceId = null
         val generation = ++playbackGeneration
@@ -234,16 +287,22 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         val nextCandidate = warmup?.takeIf { it.itemId == item.id }
         val wasWarmed = nextCandidate?.warmed == true
         saveProgress()
-        if (activeItem?.id != item.id) {
+        if (activeItem?.live != item.live && panel.isNotEmpty()) closePanel()
+        val roomChanged = activeItem?.id != item.id
+        if (roomChanged) {
             if (panel == "liveQuality") closePanel()
             selectedLiveCandidate = 0
             livePlayback = null
+            liveDanmakuExhausted = false
+            liveWatchingCount = null
+            binding.liveDanmaku.clear()
         }
         if (panel == "comments" && activeItem?.id != item.id) closePanel()
         activeItem = item
+        bindFavoriteAction()
+        binding.liveDanmaku.isVisible = item.liveRoom != null && playbackData.host != null && playbackPreferences.liveDanmakuEnabled
+        if (roomChanged) observeLiveDanmaku(item.liveRoom)
         job?.cancel()
-        danmakuJob?.cancel(); danmakuMessages = emptyList(); lastDanmakuPosition = -1
-        binding.danmaku.animate().cancel(); binding.danmaku.visibility = View.GONE
         val previousPlayer = player
         if (activeStandby && previousPlayer?.state?.value?.failure?.code == PlaybackErrorCode.OUTPUT_FAILED) {
             standbyDecoderEnabled = false
@@ -286,6 +345,8 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         handler.removeCallbacks(commitQueuedSeek)
         queuedSeekTarget = null
         pendingSeekTarget = null
+        if (binding.liveError.hasFocus()) binding.root.requestFocus()
+        binding.liveError.isVisible = false
         binding.videoCover.visibility = View.VISIBLE
         lastLiveFrameAtMs = 0L
         showPlaybackNotice(if (item.live) R.string.player_loading else null)
@@ -294,42 +355,25 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         binding.eyebrow.text = playbackData.directRequest?.subtitle ?: item.video?.let {
             "@${item.author}   赞 ${it.likeCount} · 评论 ${it.commentCount}   ${formatTime(it.durationMs)}"
         } ?: "直播 · ${item.author}"
-        // 直播：仿 PureLive 的顶部信息胶囊（头像 + 标题 + 直播中 + 主播·人气），底部只留操作条
         val liveRoom = item.liveRoom
-        binding.liveInfo.isVisible = liveRoom != null
         if (liveRoom != null) {
             binding.liveTitle.text = item.title.ifBlank { liveRoom.ownerName.ifBlank { "快手直播" } }
-            binding.liveSubtitle.text = listOfNotNull(
-                liveRoom.ownerName.trim().takeIf { it.isNotEmpty() },
-                liveRoom.viewerText.trim().takeIf { it.isNotEmpty() }?.let { "🔥 $it" },
-            ).joinToString("   ")
-            playbackData.directRequest?.let { binding.liveSubtitle.text = it.subtitle }
             binding.liveBadge.text = if (playbackData.directRequest == null) "直播中" else playbackData.directRequest?.badge
             binding.liveBadge.isVisible = !binding.liveBadge.text.isNullOrBlank()
             binding.liveAvatar.isVisible = playbackData.directRequest == null
             CardImageLoader.loadCover(binding.liveAvatar, liveRoom.ownerAvatarUrl)
-            binding.title.visibility = View.GONE
-            binding.eyebrow.visibility = View.GONE
-            binding.progress.visibility = View.GONE
-            binding.time.visibility = View.GONE
-            binding.settingsHint.visibility = View.GONE
-            binding.actionLiveRefresh.visibility = View.VISIBLE
-            (binding.actionNext.getChildAt(1) as? android.widget.TextView)?.text = "换台"
-        } else {
-            binding.title.visibility = View.VISIBLE
-            binding.eyebrow.visibility = View.VISIBLE
-            binding.progress.visibility = View.VISIBLE
-            binding.time.visibility = View.VISIBLE
-            binding.settingsHint.visibility = View.VISIBLE
-            binding.actionLiveRefresh.visibility = View.GONE
-            (binding.actionNext.getChildAt(1) as? android.widget.TextView)?.text = "下一条"
         }
+        binding.title.isVisible = true
+        binding.eyebrow.isVisible = false
+        binding.videoProgressControls.isVisible = true
+        binding.videoActionControls.isVisible = true
+        binding.liveActions.isVisible = false
+        binding.liveActionPause.text = "暂停"
         binding.actionComments.visibility = View.GONE
-        binding.actionLiveQuality.isVisible = livePlayback?.qualities?.distinct()?.size?.let { it > 1 } == true
-        binding.actionDanmaku.visibility = View.GONE
         binding.actionAuthor.visibility = View.GONE
-        binding.actionDanmakuLabel.text = if (danmakuEnabled) "弹幕：开" else "弹幕：关"
-        if (danmakuEnabled && item.video != null) loadDanmaku(item)
+        binding.actionFormatLabel.text = "倍速/画面"
+        bindFollowAction(item)
+        renderLiveControls()
         binding.status.text = "正在加载"
         setControls(false)
         job = lifecycleScope.launch {
@@ -337,7 +381,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             try {
                 if (previousStop != null && kotlinx.coroutines.withTimeoutOrNull(4_000) { previousStop.completion.await() } != true) {
                     binding.status.text = "播放器仍在释放，请稍后重试"
-                    if (item.live) showPlaybackNotice(R.string.player_live_unavailable) else setControls(true)
+                    if (item.live) finishFailedLive(generation) else setControls(true)
                     return@launch
                 }
                 if (stopWait === previousStop) stopWait = null
@@ -347,12 +391,12 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 android.util.Log.i("LanternPlayback", "switch prepared elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${preparedPlayer != null} restore=${restoreMs > 1000}")
                 val candidates = item.playbackUrls()
                 val urls = if (item.live) candidates else nextCandidate?.urls ?: mediaRoutes.order(candidates)
-                android.util.Log.i("LanternPlayback", "source candidates=${urls.size}")
+                if (!item.live) android.util.Log.i("LanternPlayback", "source candidates=${urls.size}")
                 var retries = 0
                 val requestedLiveCandidate = selectedLiveCandidate
                 var liveCandidate = requestedLiveCandidate
                 var nextLiveFallback = 0
-                var forceLiveRefresh = false
+                var forceLiveRefresh = refreshLive
                 var refreshedOnAuthorizationFailure = false
                 var outputFallback = false
                 var lastPosition = restoreMs
@@ -361,7 +405,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     val resolution = playbackData.resolveLive(it, forceLiveRefresh, liveCandidate)
                     if (generation != playbackGeneration) return@launch
                     livePlayback = resolution
-                    binding.actionLiveQuality.isVisible = resolution.qualities.distinct().size > 1
+                    renderLiveControls()
                     val quality = resolution.qualities.getOrNull(resolution.qualityIndex)
                     android.util.Log.i("LanternPlayback", "live source quality=${quality?.name} bitrateKbps=${quality?.bitrateKbps} format=${quality?.format}")
                     resolution.streamUrl
@@ -440,11 +484,19 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                         warmupScheduled = true
                         scheduleNextWarmup(generation)
                     }
-                    if (!item.live && value.phase in setOf(PlaybackPhase.PLAYING, PlaybackPhase.PAUSED) && !speedApplied) {
-                        speedApplied = true
-                        created.setSpeed(playbackPreferences.speed.toDouble())
+                    if (!speedApplied && value.phase in setOf(PlaybackPhase.PLAYING, PlaybackPhase.PAUSED)) {
+                        if (!item.live) {
+                            speedApplied = true
+                            created.setSpeed(playbackPreferences.speed.toDouble())
+                        } else if (value.speed != 1.0) {
+                            speedApplied = true
+                            created.setSpeed(1.0)
+                        }
                     }
                     val playing = value.phase == PlaybackPhase.PLAYING
+                    if (item.live) {
+                        binding.liveActionPause.text = if (value.phase == PlaybackPhase.PAUSED) "继续" else "暂停"
+                    }
                     binding.playIndicator.setImageResource(if (playing) R.drawable.ic_player_pause else R.drawable.ic_player_play)
                     binding.playIndicator.contentDescription = getString(if (playing) R.string.player_pause else R.string.player_play)
                     if (value.phase == PlaybackPhase.ENDED && !handledEnd && !item.live) {
@@ -460,7 +512,6 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     }
                     if (value.phase == PlaybackPhase.PLAYING) {
                         if (restoreMs <= 1000 && SystemClock.elapsedRealtime() - lastProgressSave >= 5_000) { lastProgressSave = SystemClock.elapsedRealtime(); saveProgress() }
-                        updateDanmaku(value.positionMs)
                     }
                     if (value.phase == PlaybackPhase.FAILED) { pendingSeekTarget = null; queuedSeekTarget = null; cancelRemoteSeek(); handler.removeCallbacks(commitQueuedSeek) }
                     val target = pendingSeekTarget
@@ -497,7 +548,14 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     else -> created.state.first(::showState)
                 }
                 val code = rejection?.code ?: failure.failure?.code
-                val liveAuthorizationFailed = item.liveRoom != null && bridge.upstreamAuthorizationFailed
+                val liveAccessLimited = item.live && bridge.upstreamFailureCode in listOf(401, 403, 429)
+                val liveFailureKind = if (liveAccessLimited || item.live && code == PlaybackErrorCode.SOURCE_IO) {
+                    LiveFailureKind.NETWORK
+                } else LiveFailureKind.PLAYBACK
+                if (item.live && failure.phase == PlaybackPhase.ENDED && rejection == null) {
+                    finishFailedLive(generation)
+                    break
+                }
                 if (missingVideo) {
                     searchingForPicture = true
                     showPlaybackNotice(R.string.player_no_video_stream)
@@ -515,7 +573,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     val release = retirePlayer(created)
                     if (kotlinx.coroutines.withTimeoutOrNull(4_000) { release.completion.await() } != true) {
                         binding.status.text = "播放器仍在释放，请稍后重试"
-                        if (item.live) finishFailedLive(generation) else if (!searchingForPicture) setControls(true)
+                        if (item.live) finishFailedLive(generation, liveFailureKind) else if (!searchingForPicture) setControls(true)
                         break
                     }
                     if (stopWait === release) stopWait = null
@@ -531,21 +589,21 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     if (item.live) showPlaybackNotice(R.string.player_loading)
                     continue
                 }
-                if (searchingForPicture && retries >= urls.lastIndex) {
+                if (!item.live && searchingForPicture && retries >= urls.lastIndex) {
                     snapshot = failure.copy(phase = PlaybackPhase.FAILED)
                     updateKeepScreenOn()
                     android.util.Log.i("LanternPlayback", "skip no video attempts=${retries + 1} candidates=${urls.size}")
                     changeVideo(1, showEndControls = false)
                     break
                 }
-                if (!searchingForPicture && ((!liveAuthorizationFailed && code != PlaybackErrorCode.SOURCE_IO) || retries >= 2)) {
-                    if (item.live) finishFailedLive(generation)
+                if (!searchingForPicture && ((!liveAccessLimited && code != PlaybackErrorCode.SOURCE_IO) || retries >= 2)) {
+                    if (item.live) finishFailedLive(generation, liveFailureKind)
                     break
                 }
                 retries++
                 if (item.liveRoom != null) {
-                    forceLiveRefresh = liveAuthorizationFailed
-                    if (liveAuthorizationFailed && !refreshedOnAuthorizationFailure) {
+                    forceLiveRefresh = liveAccessLimited && !refreshedOnAuthorizationFailure
+                    if (forceLiveRefresh) {
                         refreshedOnAuthorizationFailure = true
                     } else {
                         if (nextLiveFallback == requestedLiveCandidate) nextLiveFallback++
@@ -561,7 +619,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 val release = retirePlayer(created)
                 if (kotlinx.coroutines.withTimeoutOrNull(4_000) { release.completion.await() } != true) {
                     binding.status.text = "播放器仍在释放，请稍后重试"
-                    if (item.live) finishFailedLive(generation) else if (!searchingForPicture) setControls(true)
+                    if (item.live) finishFailedLive(generation, liveFailureKind) else if (!searchingForPicture) setControls(true)
                     break
                 }
                 if (stopWait === release) stopWait = null
@@ -580,8 +638,10 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             catch (e: Exception) {
                 binding.status.text = e.message ?: "播放失败"
                 if (item.live) {
-                    android.util.Log.w("LanternPlayback", "live load failed type=${e.javaClass.simpleName}")
-                    finishFailedLive(generation)
+                    val resolution = e as? LiveResolutionException
+                    android.util.Log.w("LanternPlayback", "live load failed type=${e.javaClass.simpleName} reason=${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}")
+                    val kind = resolution?.kind ?: LiveFailureKind.PLAYBACK
+                    finishFailedLive(generation, kind, resolution?.roomRefreshFailed == true)
                 } else if (!searchingForPicture) setControls(true)
             }
             finally { if (proxy !== preparedBridge) preparedBridge?.close() }
@@ -625,7 +685,11 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             }
         }
 
-    private suspend fun finishFailedLive(generation: Long) {
+    private suspend fun finishFailedLive(
+        generation: Long,
+        kind: LiveFailureKind = LiveFailureKind.PLAYBACK,
+        roomRefreshFailed: Boolean = false,
+    ) {
         yield()
         lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.STARTED) }
         if (generation != playbackGeneration || isFinishing) return
@@ -634,11 +698,25 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         player?.let(::retirePlayer)
         proxy?.close()
         proxy = null
+        val failure = liveFailures.record(kind, roomRefreshFailed)
+        android.util.Log.w("LanternPlayback", "live playback exhausted index=$itemIndex kind=${failure.kind} consecutive=${failure.consecutive} breaker=${failure.categoryUnavailable}")
+        if (panel.isNotEmpty()) closePanel()
+        showLiveRetry(failure)
+    }
+
+    private fun showLiveRetry(failure: LivePlaybackFailures.State) {
         setControls(false)
-        showPlaybackNotice(R.string.player_loading)
-        android.util.Log.w("LanternPlayback", "live playback exhausted; advancing from index=$itemIndex")
-        changeVideo(1, showEndControls = false)
-        if (generation == playbackGeneration && pendingAdvanceId == null) showPlaybackNotice(R.string.player_live_unavailable)
+        showPlaybackNotice(null)
+        binding.liveErrorTitle.text = if (failure.categoryUnavailable) "该分类直播暂不可用" else "该直播暂时无法播放"
+        binding.liveErrorDetail.text = when (failure.kind) {
+            LiveFailureKind.NO_CANDIDATES -> "直播流解析失败（0 候选）"
+            LiveFailureKind.OFFLINE -> "房间已下播"
+            LiveFailureKind.NETWORK -> "当前网络无法获取直播流，请切换网络后重试"
+            LiveFailureKind.PLAYBACK -> ""
+        }
+        binding.liveErrorDetail.isVisible = binding.liveErrorDetail.text.isNotEmpty()
+        binding.liveError.isVisible = true
+        binding.playbackRetry.requestFocus()
     }
 
     private fun scheduleNextWarmup(generation: Long) {
@@ -672,9 +750,17 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         else player.loadNetwork(bridge.url, PlaybackOptions(), SHORT_VIDEO_BUFFER_TARGET_MS)
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && activeItem?.live == true) {
+            android.util.Log.i(
+                "LanternPlayback",
+                "live key=${event.keyCode} panel=$panel controls=${binding.bottomControls.isVisible} " +
+                    "focus=${currentFocus?.javaClass?.simpleName}"
+            )
+        }
         if (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP) {
             scheduleControlsHide(restart = true)
         }
+        if (binding.liveError.isVisible) return super.dispatchKeyEvent(event)
         if (panel.isNotEmpty()) {
             if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_SETTINGS) {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) closePanel()
@@ -682,21 +768,53 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             }
             if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && event.action == KeyEvent.ACTION_DOWN &&
                 binding.panelList.hasFocus()) maybeLoadMoreComments(binding.panelList.selectedPosition)
+            if (event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                if (event.action == KeyEvent.ACTION_DOWN && panel != "comments") {
+                    val count = binding.panelList.adapter?.itemCount ?: 0
+                    if (count > 0) {
+                        val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                        focusPanelRow((binding.panelList.selectedPosition + delta).coerceIn(0, count - 1))
+                    }
+                }
+                return true
+            }
             return super.dispatchKeyEvent(event)
         }
         val controlsVisible = binding.bottomControls.visibility == View.VISIBLE
+        if (activeItem?.live == true) {
+            if (dispatchLiveControls(event, controlsVisible)) return true
+            if (event.keyCode == KeyEvent.KEYCODE_MEDIA_PREVIOUS || event.keyCode == KeyEvent.KEYCODE_MEDIA_NEXT) return true
+            if (controlsVisible && event.keyCode in setOf(
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
+                )
+            ) {
+                if ((liveActions() + controlActions()).any { it.hasFocus() }) return super.dispatchKeyEvent(event)
+                // 直播页 OK 不再唤出底部交互界面；右侧 menu 只由 MENU 键打开。
+                return true
+            }
+        }
         val actionsFocused = controlActions().any { it.hasFocus() }
         val playFocused = binding.playIndicator.hasFocus()
         if (controlsVisible && event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN)) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                 if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP && !playFocused) binding.playIndicator.requestFocus()
                 if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN && !actionsFocused) {
-                    (lastFocusedAction?.takeIf { it.visibility == View.VISIBLE } ?: binding.actionNext).requestFocus()
+                    (lastFocusedAction?.takeIf { it.visibility == View.VISIBLE }
+                        ?: controlActions().firstOrNull { it.isShown })?.requestFocus()
                 }
             }
             return true
         }
-        if (actionsFocused && event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
+        if (actionsFocused && event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val actions = controlActions().filter { it.isShown }
+                val index = actions.indexOfFirst { it.hasFocus() }
+                val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                actions.getOrNull((index + delta).coerceIn(0, actions.lastIndex))?.requestFocus()
+            }
+            return true
+        }
+        if (actionsFocused && event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER)) {
             return super.dispatchKeyEvent(event)
         }
         val supported = event.keyCode in setOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS,
@@ -704,12 +822,27 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
         if (!supported) return super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+            // 控制条显示时，左右键在可见按钮之间移动光标；控制条隐藏时才做快进/快退。
+            if (controlsVisible) {
+                val actions = controlActions().filter { it.isShown }
+                if (actions.isNotEmpty()) {
+                    val focusedIndex = actions.indexOfFirst { it.hasFocus() }
+                    val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) 1 else -1
+                    val target = if (focusedIndex >= 0) {
+                        actions[(focusedIndex + delta).coerceIn(0, actions.lastIndex)]
+                    } else {
+                        if (delta > 0) actions.first() else actions.last()
+                    }
+                    target.requestFocus()
+                }
+                return true
+            }
             handleSeekKey(event)
             return true
         }
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
         when (event.keyCode) {
-            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> openActions()
+            KeyEvent.KEYCODE_MENU, KeyEvent.KEYCODE_SETTINGS -> openMenu()
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_MEDIA_PREVIOUS -> changeVideo(-1)
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT -> changeVideo(1)
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
@@ -717,9 +850,42 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 togglePlayback()
             }
             else -> {
+                // 点播：OK 维持原来的播放/暂停语义；菜单只由 MENU 键唤出。
                 showPlaybackControls()
                 if (controlsVisible) togglePlayback()
             }
+        }
+        return true
+    }
+
+    private fun dispatchLiveControls(event: KeyEvent, controlsVisible: Boolean): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    if (!controlsVisible) {
+                        setControls(true)
+                    } else if (event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        // 控制条已显示：↓ 把焦点送进动作行（收藏/下一个）
+                        (controlActions().firstOrNull { it.isShown })?.requestFocus()
+                    } else {
+                        binding.playIndicator.requestFocus()
+                    }
+                }
+            }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && controlsVisible) {
+                    val delta = if (event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                    // 只要焦点在任意可见按钮上，左右键就只移动光标，不换台。
+                    val actions = (controlActions() + liveActions()).filter { it.isShown }.distinct()
+                    val index = actions.indexOfFirst { it.hasFocus() }
+                    if (index < 0) switchLiveChannel(delta)
+                    else {
+                        val next = (index + delta).coerceIn(0, actions.lastIndex)
+                        if (next != index) actions[next].requestFocus()
+                    }
+                }
+            }
+            else -> return false
         }
         return true
     }
@@ -782,10 +948,17 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     private fun renderPosition() {
         val duration = snapshot.durationMs
         val displayed = previewSeekTarget ?: queuedSeekTarget ?: pendingSeekTarget ?: snapshot.positionMs
-        binding.progress.progress = duration?.takeIf { it > 0 }?.let { ((displayed.toDouble() / it) * 1000).toInt().coerceIn(0, 1000) } ?: 0
-        binding.time.text = "${formatTime(displayed)} / ${duration?.let(::formatTime) ?: "--:--"}"
+        binding.progress.progress = if (activeItem?.live == true) binding.progress.max
+            else duration?.takeIf { it > 0 }?.let { ((displayed.toDouble() / it) * 1000).toInt().coerceIn(0, 1000) } ?: 0
+        binding.time.text = if (activeItem?.live == true) "直播中"
+            else "${formatTime(displayed)} / ${duration?.let(::formatTime) ?: "--:--"}"
     }
     private fun changeVideo(delta: Int, showEndControls: Boolean = true) {
+        // 直播：「下一条」就是切到下一个直播间。
+        if (activeItem?.live == true) {
+            switchLiveChannel(delta)
+            return
+        }
         val target = itemIndex + delta
         if (target !in items.indices) {
             setControls(showEndControls)
@@ -803,10 +976,42 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         playbackData.index = itemIndex
         startItem()
     }
+
+    private fun openLiveChannels() {
+        val actions = buildList<Pair<String, () -> Unit>> {
+            items.getOrNull(itemIndex - 1)?.let { previous ->
+                add("上一个：${previous.author.ifBlank { previous.title }}" to { switchLiveChannel(-1) })
+            }
+            items.getOrNull(itemIndex + 1)?.let { next ->
+                add("下一个：${next.author.ifBlank { next.title }}" to { switchLiveChannel(1) })
+            }
+            add("返回列表" to { exitPlayback(focusCurrent = true) })
+        }
+        showPanel("liveChannels")
+        openChoices("换台", actions.map { it.first }, -1, "liveChannels") { actions[it].second() }
+    }
+
+    private fun switchLiveChannel(delta: Int) {
+        val targetIndex = itemIndex + delta
+        val target = items.getOrNull(targetIndex)?.takeIf { it.live } ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (lastLiveSwitchAtMs?.let { now - it < 1_500L } == true) return
+        lastLiveSwitchAtMs = now
+        val previous = itemIndex
+        if (panel.isNotEmpty()) closePanel()
+        itemIndex = targetIndex
+        playbackData.index = targetIndex
+        android.util.Log.i("LanternPlayback", "live switch from=$previous to=$targetIndex source=user")
+        val direction = if (delta < 0) "上一个" else "下一个"
+        android.widget.Toast.makeText(this, "$direction：${target.author.ifBlank { target.title }}", android.widget.Toast.LENGTH_SHORT).show()
+        startItem()
+    }
+
     private fun renderQueuePage(page: PlaybackQueuePage) {
+        if (activeItem?.live == true && (binding.liveError.isVisible || page.error != null)) return
         if (page.cards === items) return finishPendingAdvance(page)
         val currentId = items.getOrNull(itemIndex)?.id ?: return
-        items = if (homeFeed?.keepsOrderOnPrepend == true) {
+        items = if (activeItem?.live == true || homeFeed?.keepsOrderOnPrepend == true) {
             if (page.cards.none { it.id == currentId }) return finishPendingAdvance(page)
             appendUniqueFeedItems(items, page.cards) { it.id }
         } else {
@@ -821,14 +1026,11 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     }
 
     private fun finishPendingAdvance(page: PlaybackQueuePage) {
-        if (pendingAdvanceId == null) return
-        val failedLive = activeItem?.live == true && snapshot.phase == PlaybackPhase.FAILED
-        if (failedLive && !playbackForeground) return
+        if (pendingAdvanceId == null || activeItem?.live == true) return
         if (items.getOrNull(itemIndex)?.id == pendingAdvanceId && itemIndex + 1 < items.size) {
-            changeVideo(1, showEndControls = !failedLive)
+            changeVideo(1)
         } else if (!page.loading) {
             pendingAdvanceId = null
-            if (failedLive) showPlaybackNotice(R.string.player_live_unavailable)
             binding.status.text = when {
                 page.error != null -> "内容加载失败，请重试"
                 !page.hasMore -> "已经是最后一个视频"
@@ -839,7 +1041,6 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     private fun setControls(visible: Boolean) {
         if (!visible && binding.bottomControls.hasFocus()) binding.root.requestFocus()
         binding.bottomControls.isVisible = visible
-        // 直播信息胶囊跟随控制层（PureLive 的行为：无控制层时画面纯净）
         binding.liveInfo.isVisible = visible && activeItem?.liveRoom != null
         scheduleControlsHide(restart = true)
     }
@@ -868,19 +1069,20 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         var tracking = false
         var canSwipe = false
         var moved = false
-        binding.root.setOnClickListener {
+        binding.playbackTouchTarget.setOnClickListener {
             if (panel.isEmpty()) {
-                if (binding.bottomControls.visibility == View.VISIBLE) setControls(false)
-                else showPlaybackControls()
+                val show = !binding.bottomControls.isVisible
+                if (show) showPlaybackControls() else setControls(false)
+                android.util.Log.i("LanternPlayback", "touch controlsVisible=$show")
             }
         }
-        binding.root.setOnTouchListener { view, event ->
+        binding.playbackTouchTarget.setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.x
                     downY = event.y
                     tracking = panel.isEmpty()
-                    canSwipe = binding.bottomControls.visibility != View.VISIBLE
+                    canSwipe = activeItem?.live != true && binding.bottomControls.visibility != View.VISIBLE
                     moved = false
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -897,7 +1099,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                         ) {
                             changeVideo(if (dy < 0) 1 else -1)
                         } else if (!moved && dx <= touchSlop && kotlin.math.abs(dy) <= touchSlop) {
-                            view.performClick()
+                            if (!binding.liveError.isVisible) view.performClick()
                         }
                     }
                     tracking = false
@@ -908,7 +1110,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     }
     private fun showPlaybackControls() {
         setControls(true)
-        binding.playIndicator.requestFocus()
+        if (activeItem?.live == true) focusLiveControls() else binding.playIndicator.requestFocus()
     }
     private fun togglePlayback() {
         when (snapshot.phase) {
@@ -917,7 +1119,225 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             else -> player?.play()
         }
     }
+    private fun openMenu() = openSceneMenu()
+
+    /**
+     * 统一右侧浮层菜单：直播与点播共用同一个面板，只按场景组装不同选项。
+     * 收起（返回/左键）后焦点回到画面，不丢失。
+     */
+    private fun openSceneMenu() {
+        val item = activeItem ?: return
+        cancelRemoteSeek()
+        showPanel("sceneMenu")
+        binding.panelTitle.text = if (item.live) "直播设置" else "播放设置"
+        val entries = mutableListOf<Pair<String, () -> Unit>>()
+        if (item.live) {
+            entries += "暂停 / 继续" to { closePanel(); togglePlayback() }
+            entries += (if (playbackPreferences.liveDanmakuEnabled) "弹幕：开" else "弹幕：关") to {
+                toggleDanmaku(item)
+                openSceneMenu()
+            }
+            entries += "弹幕设置" to { openLiveDanmakuSettings() }
+            entries += "清晰度" to { openLiveQuality() }
+            entries += (if (fillPicture) "画面比例：填满" else "画面比例：原比例") to { openAspectChoices() }
+            entries += "刷新" to { closePanel(); startItem(refreshLive = true) }
+            entries += "换台（返回列表）" to { closePanel(); exitPlayback(focusCurrent = true) }
+        } else {
+            // 点播：底部按键已齐全，右侧 menu 只补底部没有的两项。
+            entries += "播放倍速：${formatSpeed(playbackPreferences.speed)}" to { openSpeedChoices() }
+            entries += (if (fillPicture) "画面比例：填满" else "画面比例：原比例") to { openAspectChoices() }
+        }
+        val rows = entries.map { it.first }
+        binding.panelList.adapter = RowAdapter(rows, { index -> entries.getOrNull(index)?.second?.invoke() }, isSettings = true)
+        focusPanelRow(0)
+        android.util.Log.i("LanternPlayback", "player menu open live=${item.live} items=${rows.size}")
+    }
+
+    /** 收藏 / 取消收藏当前点播视频（本地存储，不依赖登录）。 */
+    private fun toggleFavorite(item: CardItem) {
+        val room = item.liveRoom
+        if (item.live && room != null) {
+            val entry = FavoriteEntry(
+                id = "live:${room.id}",
+                title = room.title.ifBlank { room.ownerName },
+                author = room.ownerName,
+                cover = room.coverUrl ?: room.ownerAvatarUrl,
+                durationText = "直播",
+                durationMs = 0L,
+                urls = emptyList(),
+                savedAt = 0L,
+                kind = "live",
+                roomId = room.id,
+                category = playbackData.host?.liveCategoryName,
+            )
+            val added = favoriteStore.toggle(entry)
+            Toast.makeText(this, if (added) "已收藏直播" else "已取消收藏", Toast.LENGTH_SHORT).show()
+            android.util.Log.i(
+                "KuaishouFavorite",
+                "favorite ${if (added) "add" else "remove"} live=${room.id} total=${favoriteStore.size()}"
+            )
+            bindFavoriteAction()
+            return
+        }
+        val video = item.video ?: return
+        val entry = FavoriteEntry(
+            id = video.id,
+            title = video.description,
+            author = video.authorName,
+            cover = video.coverUrl,
+            durationText = formatTime(video.durationMs),
+            durationMs = video.durationMs,
+            urls = video.playUrls,
+            savedAt = 0L,
+        )
+        val added = favoriteStore.toggle(entry)
+        Toast.makeText(this, if (added) "已收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
+        android.util.Log.i(
+            "KuaishouFavorite",
+            "favorite ${if (added) "add" else "remove"} id=${video.id} total=${favoriteStore.size()}"
+        )
+        bindFavoriteAction()
+    }
+
+    private fun bindFavoriteAction() {
+        if (!::binding.isInitialized) return
+        val item = activeItem ?: items.getOrNull(itemIndex)
+        val live = item?.live == true
+        binding.actionFavorite.isVisible = true
+        val favoriteId = if (live) item?.liveRoom?.id?.let { "live:$it" } else item?.id
+        val favorite = favoriteId?.let { favoriteStore.contains(it) } == true
+        binding.actionFavoriteLabel.text = if (favorite) "已收藏" else "收藏"
+        binding.actionFavoriteLabel.alpha = if (favorite) 1f else 0.9f
+    }
+
+    private fun focusLiveControls() {
+        (lastFocusedAction?.takeIf { it in liveActions() } ?: binding.liveActionPause).requestFocus()
+    }
+
+    private fun renderLiveControls() {
+        val item = activeItem?.takeIf { it.live } ?: return
+        // 直播：与点播一致的控制条形态，进度条固定满格并标注"直播中"，不可拖动。
+        binding.videoProgressControls.isVisible = true
+        binding.progress.progress = binding.progress.max
+        binding.time.text = "直播中"
+        // 直播底部只保留"收藏"和"下一个"，其余按钮隐藏。
+        binding.actionComments.isVisible = false
+        binding.actionAuthor.isVisible = false
+        binding.actionFormat.isVisible = false
+        binding.actionFollow.isVisible = false
+        binding.actionFavorite.isVisible = true
+        binding.actionNext.isVisible = true
+        val quality = livePlayback?.let { it.qualities.getOrNull(it.qualityIndex) }?.let {
+            listOfNotNull(it.name.takeIf(String::isNotBlank), it.bitrateKbps?.toString()).joinToString(" ")
+        }?.takeIf(String::isNotBlank)
+        binding.actionLiveQuality.text = "清晰度：${quality ?: "自动"}"
+        binding.liveActionAspect.text = if (fillPicture) "比例：填充" else "比例：原比例"
+        binding.liveActionDanmaku.text = if (playbackPreferences.liveDanmakuEnabled) "弹幕：开" else "弹幕：关"
+        binding.liveSubtitle.text = listOfNotNull(
+            (playbackData.directRequest?.subtitle ?: item.author).takeIf(String::isNotBlank),
+            liveWatchingCount?.let { "🔥 $it 人在线" },
+            playbackData.host?.liveCategoryName,
+            quality,
+        ).joinToString(" · ")
+    }
+
+    private fun observeLiveDanmaku(room: LiveRoom?) {
+        liveDanmakuJob?.cancel()
+        if (room == null) return
+        val host = playbackData.host ?: return
+        liveDanmakuJob = lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                if (liveDanmakuExhausted) return@repeatOnLifecycle
+                try {
+                    host.liveDanmaku(room).collect { event ->
+                        liveWatchingCount = event.watchingCount
+                        renderLiveControls()
+                        if (event.errorMessage != null) {
+                            liveDanmakuExhausted = true
+                            Toast.makeText(this@TvPlayerActivity, event.errorMessage, Toast.LENGTH_SHORT).show()
+                        } else {
+                            val report: (Int) -> Unit = { shown ->
+                                android.util.Log.i("KuaishouLive", "danmaku poll room=${event.roomId} feeds=${event.feedCount} " +
+                                    "comments=${event.commentCount} shown=$shown cursor=${event.cursor.orEmpty()} " +
+                                    "watch=${event.watchingCount.orEmpty()} unique=${event.messages.size}")
+                            }
+                            if (playbackPreferences.liveDanmakuEnabled) {
+                                binding.liveDanmaku.submit(event.messages.map { it.text }, report)
+                                if (event.emptyStreak == 5) {
+                                    Toast.makeText(this@TvPlayerActivity, "暂无弹幕", Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                report(0)
+                            }
+                        }
+                    }
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    liveDanmakuExhausted = true
+                    android.util.Log.w("LanternPlayback", "live danmaku failed type=${error.javaClass.simpleName}")
+                    Toast.makeText(this@TvPlayerActivity, "弹幕连接失败", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun toggleLiveFollow() {
+        val item = activeItem ?: return
+        val following = playbackData.host?.toggleFollow?.invoke(item)
+        val message = when (following) {
+            true -> "已关注 ${item.author}"
+            false -> "已取消关注 ${item.author}"
+            null -> "关注功能开发中"
+        }
+        android.widget.Toast.makeText(this, message, android.widget.Toast.LENGTH_SHORT).show()
+        renderLiveControls()
+    }
+
+    private fun showLiveFollowMenu() {
+        val item = activeItem?.takeIf { it.live } ?: return
+        showPlaybackControls()
+        val following = playbackData.host?.followState?.invoke(item)
+        val label = when (following) {
+            true -> "取消关注"
+            false -> "关注该作者"
+            null -> "关注功能开发中"
+        }
+        showPanel("liveFollow")
+        openChoices(item.author.ifBlank { "主播" }, listOf(label), 0, "liveFollow") {
+            closePanel()
+            toggleLiveFollow()
+        }
+    }
+
+    private fun bindFollowAction(item: CardItem) {
+        // B 步：关注功能下线，播放页不再显示任何关注按钮。
+        binding.actionFollow.isVisible = false
+    }
+
+    private fun openFormatActions() {
+        if (activeItem?.live == true) {
+            openAspectChoices()
+            return
+        }
+        showPanel("format")
+        openChoices("播放设置", listOf("播放倍速", "画面比例"), 0, panelName = "format") { index ->
+            if (index == 0) openSpeedChoices(fromFormat = true) else openAspectChoices()
+        }
+    }
+
+    private fun openAspectChoices() {
+        showPanel("aspect")
+        openChoices("画面比例", listOf("保持原比例", "裁切铺满"), if (fillPicture) 1 else 0, panelName = "aspect") { index ->
+            fillPicture = index == 1
+            placePicture()
+            closePanel()
+            renderLiveControls()
+        }
+    }
+
     private fun openActions() {
+        if (activeItem?.live == true) return
         cancelRemoteSeek()
         if (panel.isEmpty()) settingsPosition = 0
         showPanel("actions")
@@ -943,7 +1363,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     private fun openLiveQuality() {
         val playback = livePlayback?.takeIf { it.roomId == activeItem?.liveRoom?.id } ?: return
         val choices = playback.qualities.withIndex().distinctBy { it.value }
-        if (choices.size < 2) return
+        if (choices.isEmpty()) return
         val current = playback.qualities.getOrNull(playback.qualityIndex)
         val selected = choices.indexOfFirst { it.value == current }
         val labels = choices.map { (_, quality) ->
@@ -978,10 +1398,12 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         val selected = current.coerceIn(0, options.lastIndex)
         focusPanelRow(selected)
     }
-    private fun openSpeedChoices() {
+    private fun openSpeedChoices(fromFormat: Boolean = false) {
+        if (activeItem?.live == true) return
         val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
         val selected = speeds.indexOf(playbackPreferences.speed).coerceAtLeast(0)
-        openChoices("播放倍速", speeds.map(::formatSpeed), selected) { index ->
+        openChoices("播放倍速", speeds.map(::formatSpeed), selected, panelName = if (fromFormat) "speed" else "choices") { index ->
+            if (activeItem?.live == true) return@openChoices
             val target = speeds[index]
             val currentPlayer = player
             if (currentPlayer == null || currentPlayer.setSpeed(target.toDouble()) is CommandResult.Rejected) {
@@ -997,18 +1419,76 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 if (confirmed != null) playbackPreferences.speed = target
                 else android.widget.Toast.makeText(this@TvPlayerActivity, "倍速切换未确认", android.widget.Toast.LENGTH_SHORT).show()
                 if (panel == "choices") openActions()
+                if (panel == "speed") closePanel()
             }
         }
     }
+
+    private fun openLiveDanmakuSettings(selected: Int = 0) {
+        val region = listOf("上半屏", "全屏", "下半屏")
+        val size = listOf("小", "中", "大")
+        val opacity = listOf("40%", "70%", "100%")
+        val labels = listOf("显示区域", "透明度", "字号")
+        val choices = listOf(region, opacity, size)
+        val current = listOf(playbackPreferences.liveDanmakuRegion, playbackPreferences.danmakuOpacity, playbackPreferences.danmakuSize)
+        val options = labels.indices.map { "${labels[it]}：${choices[it][current[it]]}" } +
+            "屏蔽词：${liveDanmakuBlockedWords.size} 个"
+        showPanel("liveDanmaku")
+        openChoices("直播弹幕设置", options, selected, "liveDanmaku") { setting ->
+            if (setting == labels.size) {
+                editLiveDanmakuBlockedWords(setting)
+                return@openChoices
+            }
+            openChoices(labels[setting], choices[setting], current[setting], "liveDanmakuValue") { value ->
+                when (setting) {
+                    0 -> playbackPreferences.liveDanmakuRegion = value
+                    1 -> playbackPreferences.danmakuOpacity = value
+                    2 -> playbackPreferences.danmakuSize = value
+                }
+                applyDanmakuAppearance()
+                openLiveDanmakuSettings(setting)
+            }
+        }
+    }
+
+    private fun editLiveDanmakuBlockedWords(selected: Int) {
+        val input = EditText(this).apply {
+            hint = "用逗号或换行分隔"
+            setText(liveDanmakuBlockedWords.joinToString("，"))
+            setSelection(length())
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("弹幕屏蔽词")
+            .setView(input)
+            .setNegativeButton("取消", null)
+            .setPositiveButton("保存") { _, _ ->
+                liveDanmakuBlockedWords = input.text.toString().split(',', '，', '\n')
+                    .map(String::trim).filter(String::isNotEmpty).toSet()
+                playbackPreferences.liveDanmakuBlockedWords = liveDanmakuBlockedWords
+                applyDanmakuAppearance()
+            }
+            .create()
+        dialog.setOnDismissListener { openLiveDanmakuSettings(selected) }
+        dialog.setOnShowListener {
+            input.requestFocus()
+            dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+        }
+        dialog.show()
+    }
+
     private fun formatSpeed(value: Float): String = if (value == 1f) "1.0x" else "${value}x"
     private fun applyDanmakuAppearance() {
-        binding.danmaku.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PT, listOf(26f, 32f, 40f)[playbackPreferences.danmakuSize])
-        binding.danmaku.alpha = listOf(0.4f, 0.7f, 1f)[playbackPreferences.danmakuOpacity]
+        val size = listOf(26f, 32f, 40f)[playbackPreferences.danmakuSize]
+        val opacity = listOf(0.4f, 0.7f, 1f)[playbackPreferences.danmakuOpacity]
+        binding.liveDanmaku.configure(playbackPreferences.liveDanmakuRegion, size, opacity, liveDanmakuBlockedWords)
     }
     private fun showPanel(name: String) {
         if (panel.isEmpty()) panelReturnFocus = currentFocus
         if (panel == "comments" && name != panel) clearCommentsPanel()
         panel = name
+        binding.panelKeyHint.text = if (name == "comments")
+            "↑↓ 选择 · OK 确认 · 返回关闭"
+        else "↑↓ 选择 · ←→ 调整 · OK 确认 · 返回关闭"
         cancelControlsHide()
         binding.panel.isVisible = true
         binding.panelList.isVisible = true
@@ -1081,46 +1561,25 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 closePanel()
                 playbackData.openAuthor(this, video.authorSecUid)
             }
-            8 -> {
-                danmakuEnabled = !danmakuEnabled
-                playbackPreferences.danmakuEnabled = danmakuEnabled
-                binding.actionDanmakuLabel.text = if (danmakuEnabled) "弹幕：开" else "弹幕：关"
-                if (danmakuEnabled) {
-                    loadDanmaku(item)
-                } else { danmakuJob?.cancel(); binding.danmaku.animate().cancel(); binding.danmaku.visibility = View.GONE }
-            }
         }
     }
-    private fun loadDanmaku(item: CardItem) {
-        val video = item.video ?: return
-        danmakuJob?.cancel()
-        danmakuJob = lifecycleScope.launch {
-            try {
-                val messages = playbackData.danmaku(video.id, video.durationMs)
-                if (activeItem?.id == item.id && danmakuEnabled) {
-                    danmakuMessages = messages; lastDanmakuPosition = snapshot.positionMs - 1
-                }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) {
-                if (activeItem?.id == item.id) {
-                    danmakuEnabled = false; binding.actionDanmakuLabel.text = "弹幕：关"
-                    android.widget.Toast.makeText(this@TvPlayerActivity, "弹幕加载失败", android.widget.Toast.LENGTH_SHORT).show()
-                }
+    private fun toggleDanmaku(item: CardItem) {
+        if (item.live) {
+            val room = item.liveRoom
+            if (room == null || playbackData.host == null) {
+                Toast.makeText(this, "当前直播暂无弹幕来源", Toast.LENGTH_SHORT).show()
+                return
             }
-        }
-    }
-    private fun updateDanmaku(position: Long) {
-        if (!danmakuEnabled || danmakuMessages.isEmpty()) return
-        val previous = lastDanmakuPosition
-        lastDanmakuPosition = position
-        if (previous < 0 || position < previous || position - previous > 3000 || binding.danmaku.visibility == View.VISIBLE) return
-        val next = danmakuMessages.firstOrNull { it.offsetMs in (previous + 1)..position } ?: return
-        binding.danmaku.text = next.text
-        binding.danmaku.visibility = View.VISIBLE
-        binding.danmaku.post {
-            binding.danmaku.translationX = binding.danmaku.width.toFloat()
-            val duration = listOf(13_000L, 9_000L, 6_000L)[playbackPreferences.danmakuSpeed]
-            binding.danmaku.animate().translationX(-binding.root.width.toFloat()).setDuration(duration).withEndAction { binding.danmaku.visibility = View.GONE }.start()
+            val enabled = !playbackPreferences.liveDanmakuEnabled
+            playbackPreferences.liveDanmakuEnabled = enabled
+            binding.liveDanmaku.isVisible = enabled
+            if (!enabled) binding.liveDanmaku.clear()
+            if (enabled && liveDanmakuExhausted) {
+                liveDanmakuExhausted = false
+                observeLiveDanmaku(room)
+            }
+            renderLiveControls()
+            return
         }
     }
     private fun saveProgress() {
@@ -1136,7 +1595,13 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         val w = binding.videoFrame.width; val h = binding.videoFrame.height
         if (w <= 0 || h <= 0) return
         val width: Int; val height: Int
-        if (w.toFloat() / h > ratio) { height = h; width = (h * ratio).toInt() } else { width = w; height = (w / ratio).toInt() }
+        if ((w.toFloat() / h > ratio) != fillPicture) {
+            height = h
+            width = (h * ratio).toInt()
+        } else {
+            width = w
+            height = (w / ratio).toInt()
+        }
         val old = binding.video.layoutParams as FrameLayout.LayoutParams
         if (old.width != width || old.height != height) { old.width = width; old.height = height; binding.video.layoutParams = old }
     }
@@ -1150,6 +1615,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
 
     override fun onSurfaceTextureUpdated(texture: SurfaceTexture) {
         if (activeItem?.live != true || snapshot.phase != PlaybackPhase.PLAYING) return
+        if (lastLiveFrameAtMs == 0L) liveFailures.onFrame()
         lastLiveFrameAtMs = SystemClock.elapsedRealtime()
         if (binding.playbackNotice.isVisible) showPlaybackNotice(null)
         if (binding.videoCover.isVisible) binding.videoCover.isVisible = false
@@ -1182,7 +1648,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         scheduleControlsHide()
         homeFeed?.current?.invoke()?.let(::finishPendingAdvance)
     }
-    override fun onStop() { playbackForeground = false; warmupJob?.cancel(); warmupJob = null; warmup?.close(); warmup = null; updateKeepScreenOn(); saveProgress(); cancelControlsHide(); handler.removeCallbacks(commitQueuedSeek); cancelRemoteSeek(); queuedSeekTarget = null; player?.pause(); super.onStop() }
+    override fun onStop() { playbackForeground = false; warmupJob?.cancel(); warmupJob = null; warmup?.close(); warmup = null; updateKeepScreenOn(); saveProgress(); cancelControlsHide(); handler.removeCallbacks(commitQueuedSeek); cancelRemoteSeek(); queuedSeekTarget = null; binding.liveDanmaku.clear(); player?.pause(); super.onStop() }
     override fun onDestroy() {
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         warmupJob?.cancel()

@@ -18,11 +18,13 @@ import com.dongpiandi.kuaishoutv.model.VideoPage
 interface TvContentGateway {
     val localLibrary: Boolean get() = false
     fun hasSession(): Boolean
+    fun accountUidHint(): String? = null
+    fun networkState(): String = "unknown"
     suspend fun rememberVideo(video: ShortVideo) = Unit
     suspend fun recommendations(page: Int): List<ShortVideo>
-    suspend fun publicRecommendations(): List<ShortVideo> = emptyList()
     suspend fun cachedRecommendations(): List<ShortVideo> = emptyList()
-    suspend fun saveRecommendations(videos: List<ShortVideo>) = Unit
+    fun recommendationCacheScope(): String? = null
+    suspend fun saveRecommendations(videos: List<ShortVideo>, expectedScope: String?) = Unit
     suspend fun search(keyword: String, cursor: Long = 0, searchId: String = "", backtrace: String = ""): SearchPage
     suspend fun selfProfile(): UserProfile
     suspend fun authorProfile(authorSecUid: String): UserProfile

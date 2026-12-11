@@ -27,39 +27,48 @@ internal class KuaishouContentRepository(
     private val progress: PlaybackProgressStore,
     private val live: KuaishouLive = KuaishouLive(),
     private val login: KuaishouLogin? = null,
+    private val follows: LocalFollowStore? = null,
 ) : TvContentGateway {
     override val localLibrary = true
+    private val appContext = context.applicationContext
     private val recommendationCache = context.getSharedPreferences("kuaishou_tv_recommendation", Context.MODE_PRIVATE)
+
+    /** 本地收藏（与播放页共用同一份 SharedPreferences，纯本机数据）。 */
+    private val favoriteStore = FavoriteStore(appContext)
 
     @Serializable
     private data class RecommendationSnapshot(val scope: String, val savedAt: Long, val videos: List<ShortVideo>)
 
     override fun hasSession() = login?.hasSession() == true
+    override fun accountUidHint(): String? = login?.accountDisplayHint()
+    override fun networkState(): String = KuaishouSession.networkState(appContext)
 
-    override suspend fun recommendations(page: Int) = feed.recommendations(page)
+    override suspend fun recommendations(page: Int) = observeRecommendations(feed.recommendations(page))
 
-    override suspend fun publicRecommendations() = feed.recommendations(page = 1, useCookie = false)
+    private suspend fun observeRecommendations(videos: List<ShortVideo>): List<ShortVideo> {
+        withContext(Dispatchers.IO) { follows?.observeVideos(videos) }
+        return videos
+    }
 
     override suspend fun cachedRecommendations(): List<ShortVideo> = withContext(Dispatchers.IO) {
         val scope = recommendationCacheScope() ?: return@withContext emptyList()
         val raw = recommendationCache.getString(scope, null) ?: return@withContext emptyList()
         val snapshot = runCatching { Json.decodeFromString(RecommendationSnapshot.serializer(), raw) }.getOrNull()
-        val age = snapshot?.let { System.currentTimeMillis() - it.savedAt }
-        if (snapshot?.scope == scope && age != null && age in 0 until RECOMMENDATION_CACHE_AGE_MS) {
-            snapshot.videos
-        } else emptyList()
+        snapshot?.takeIf { it.scope == scope }?.videos.orEmpty()
     }
 
-    override suspend fun saveRecommendations(videos: List<ShortVideo>) = withContext(Dispatchers.IO) {
-        val scope = recommendationCacheScope() ?: return@withContext
-        val snapshot = RecommendationSnapshot(scope, System.currentTimeMillis(), videos)
-        recommendationCache.edit()
-            .clear()
-            .putString(scope, Json.encodeToString(RecommendationSnapshot.serializer(), snapshot))
-            .apply()
+    override suspend fun saveRecommendations(videos: List<ShortVideo>, expectedScope: String?) {
+        withContext(Dispatchers.IO) {
+            if (expectedScope == null || videos.isEmpty() || recommendationCacheScope() != expectedScope) return@withContext
+            val snapshot = RecommendationSnapshot(expectedScope, System.currentTimeMillis(), videos.take(240))
+            val saved = recommendationCache.edit()
+                .putString(expectedScope, Json.encodeToString(RecommendationSnapshot.serializer(), snapshot))
+                .commit()
+            if (!saved) android.util.Log.w("KuaishouFeed", "reco cache write failed")
+        }
     }
 
-    private fun recommendationCacheScope(): String? =
+    override fun recommendationCacheScope(): String? =
         if (KuaishouSession.hasWwwLogin()) KuaishouSession.wwwCookies()["userId"]?.let { "account:$it" } else "visitor"
 
     override suspend fun history(cursor: Long) = withContext(Dispatchers.IO) {
@@ -80,12 +89,29 @@ internal class KuaishouContentRepository(
 
     override suspend fun search(keyword: String, cursor: Long, searchId: String, backtrace: String): SearchPage =
         unavailable("搜索")
-    override suspend fun selfProfile(): UserProfile = login?.profile(feed) ?: unavailable("快手账号")
+    override suspend fun selfProfile(): UserProfile = login?.profile() ?: unavailable("快手账号")
     override suspend fun authorProfile(authorSecUid: String): UserProfile = unavailable("作者")
     override suspend fun authorVideos(authorSecUid: String, cursor: Long): VideoPage = unavailable("作者作品")
     override suspend fun authorCollections(authorSecUid: String, cursor: Long): CollectionPage = unavailable("作者合集")
     override suspend fun collectionVideos(collectionId: String, cursor: Long): VideoPage = unavailable("合集")
-    override suspend fun favorites(cursor: Long): VideoPage = unavailable("快手收藏")
+    override suspend fun favorites(cursor: Long): VideoPage = withContext(Dispatchers.IO) {
+        val entries = if (cursor == 0L) favoriteStore.all() else emptyList()
+        val videos = entries.map { entry ->
+            ShortVideo(
+                id = entry.id,
+                description = entry.title,
+                authorName = entry.author,
+                authorSecUid = "",
+                authorAvatarUrl = null,
+                playUrls = entry.urls,
+                coverUrl = entry.cover,
+                durationMs = entry.durationMs,
+                likeCount = 0,
+                commentCount = 0,
+            )
+        }
+        VideoPage(videos, 0L, false)
+    }
     override suspend fun watchLater(cursor: Long): VideoPage = unavailable("稍后再看")
     override suspend fun comments(videoId: String, cursor: Long): CommentPage = unavailable("评论")
     override suspend fun danmaku(videoId: String, durationMs: Long): List<DanmakuMessage> = unavailable("弹幕")
@@ -93,17 +119,31 @@ internal class KuaishouContentRepository(
 
     override suspend fun liveRoomsPage(offset: Long): LiveRoomPage {
         val page = offset.coerceIn(0, (Int.MAX_VALUE - 1).toLong()).toInt() + 1
-        return live.hotRooms(page)
+        return live.hotRooms(page).also { response ->
+            withContext(Dispatchers.IO) { follows?.observeRooms(response.rooms) }
+        }
     }
 
     override suspend fun liveCategories() = live.categories()
 
-    override suspend fun liveCategoryRooms(gameId: String, cursor: String?) = live.categoryRooms(gameId, cursor)
+    override suspend fun liveCategoryRooms(gameId: String, cursor: String?) =
+        live.categoryRooms(gameId, cursor).also { response ->
+            withContext(Dispatchers.IO) { follows?.observeRooms(response.rooms) }
+        }
 
     override suspend fun resolveLive(room: LiveRoom): LivePlayback = live.resolve(room)
     override suspend fun resolveLive(room: LiveRoom, forceRefresh: Boolean, candidateIndex: Int): LivePlayback =
         live.resolve(room, forceRefresh, candidateIndex)
-    override suspend fun setFavorite(videoId: String, favorite: Boolean) = unavailable("快手收藏")
+    override suspend fun setFavorite(videoId: String, favorite: Boolean) {
+        withContext(Dispatchers.IO) {
+            // 收藏的写入由播放页直接完成（它持有完整条目）；这里只负责"取消收藏"。
+            if (!favorite) favoriteStore.remove(videoId)
+            android.util.Log.i(
+                "KuaishouFavorite",
+                "favorite sync id=$videoId favorite=$favorite total=${favoriteStore.size()}"
+            )
+        }
+    }
     override suspend fun setWatchLater(videoId: String, add: Boolean) = unavailable("稍后再看")
     override suspend fun setFollow(authorUid: String, authorSecUid: String, follow: Boolean): Boolean = unavailable("关注")
     override suspend fun writeHistory(videoId: String, authorId: String, previousVideoId: String, previousSeen: Int) =
@@ -112,7 +152,4 @@ internal class KuaishouContentRepository(
 
     private fun unavailable(feature: String): Nothing = throw UnsupportedOperationException("${feature}暂不可用")
 
-    private companion object {
-        const val RECOMMENDATION_CACHE_AGE_MS = 30 * 60 * 1_000L
-    }
 }
