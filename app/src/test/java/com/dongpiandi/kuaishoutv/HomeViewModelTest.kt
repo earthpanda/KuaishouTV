@@ -312,7 +312,7 @@ class HomeViewModelTest {
             val viewModel = HomeViewModel(api, dispatcher)
             viewModel.refreshProfile()
             runCurrent()
-            val fallback = HomeProfileState.Ready(null, setOf(HomeSection.HISTORY), "test-account")
+            val fallback = HomeProfileState.Ready(null, setOf(HomeSection.HISTORY, HomeSection.FAVORITES), "test-account")
             assertEquals(fallback, viewModel.profile.value)
             advanceUntilIdle()
             assertEquals(fallback, viewModel.profile.value)
