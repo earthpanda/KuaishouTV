@@ -797,6 +797,7 @@ class LanternActivity : DesignPointsActivity() {
     }
 
     private fun selectFeed(target: Section) {
+        hideSettings()
         pendingShortcutPlayback = null
         homeViewModel.clearProfile()
         val changed = section != target || accountSelected || followSelected
@@ -984,6 +985,8 @@ class LanternActivity : DesignPointsActivity() {
         if (!settingsSelected) return
         settingsSelected = false
         binding.settingsPanel.isVisible = false
+        // 恢复到当前分区的正常列表显示
+        showActiveGrid()
     }
 
     private fun selectAccountSection(target: Section) {
@@ -1214,6 +1217,7 @@ class LanternActivity : DesignPointsActivity() {
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
+        if (!showAccountTabs && settingsSelected) hideSettings()
         binding.favoriteKinds.isVisible = showAccountTabs && page.section == Section.FAVORITES
         when {
             showAccountTabs && page.section == Section.FAVORITES -> Unit

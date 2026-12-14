@@ -17,8 +17,8 @@ android {
         applicationId = "com.earthpanda.kuaishoutv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 84
-        versionName = "0.1.83"
+        versionCode = 85
+        versionName = "0.1.84"
         ndk { abiFilters += "arm64-v8a" }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
