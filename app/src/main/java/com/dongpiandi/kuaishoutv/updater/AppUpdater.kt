@@ -112,13 +112,23 @@ object AppUpdater {
             .setCancelable(true)
             .create()
 
+        var lastBytes = 0L
+        var lastAt = 0L
         val job = scope.launch {
             try {
                 val file: File = UpdateDownloader.download(activity, release) { written, total ->
                     val percent = if (total > 0) ((written * 100) / total).toInt() else 0
+                    val now = System.currentTimeMillis()
+                    var speedText = ""
+                    if (lastAt > 0 && now > lastAt && written >= lastBytes) {
+                        val kbps = (written - lastBytes) * 1000 / (now - lastAt) / 1024
+                        if (kbps > 0) speedText = " \u00b7 ${kbps} KB/s"
+                    }
+                    lastBytes = written
+                    lastAt = now
                     activity.runOnUiThread {
                         progressBar.progress = percent
-                        onStatus("正在下载 ${percent}%")
+                        onStatus("\u6b63\u5728\u4e0b\u8f7d ${percent}%${speedText}")
                     }
                 }
                 activity.runOnUiThread { if (dialog.isShowing) dialog.dismiss() }

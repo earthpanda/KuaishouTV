@@ -6,13 +6,21 @@ package com.dongpiandi.kuaishoutv.updater
  */
 internal object UpdateEndpoints {
 
+    // 按实测可用性排序（国内到 GitHub 的开源加速线路）
     private val mirrors = listOf(
         "https://ghfast.top/",
+        "https://ghproxy.xyz/",
         "https://gh-proxy.com/",
         "https://ghproxy.net/",
+        "https://ghproxy.cc/",
+        "https://gh.llkk.cc/",
     )
 
-    /** 返回同一个 GitHub 地址的多个可用前缀（直连在前）。 */
+    /** 清单等小文件：直连优先（省流量、快）。 */
     fun candidates(url: String): List<String> =
         listOf(url) + mirrors.map { it + url }
+
+    /** APK 等大文件：镜像优先（国内直连普遍被限速或直接失败）。 */
+    fun downloadCandidates(url: String): List<String> =
+        mirrors.map { it + url } + url
 }

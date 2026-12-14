@@ -4,7 +4,11 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -43,20 +47,45 @@ object UpdateDownloader {
         coroutineContext.ensureActive()
         val file = File(dir, "update-${UUID.randomUUID()}.apk")
         try {
-            var lastError: Exception? = null
-            var done = false
-            for (candidate in UpdateEndpoints.candidates(release.apkUrl)) {
-                coroutineContext.ensureActive()
-                try {
-                    downloadFrom(candidate, release, file, progress)
-                    done = true
-                    break
-                } catch (error: Exception) {
-                    lastError = error
-                    file.delete()
+            val urls = UpdateEndpoints.downloadCandidates(release.apkUrl)
+            val size = release.size
+            // 分块并行下载：国内镜像单连接带宽很低，多连接能明显提速
+            val parts = if (size >= 4L * 1024 * 1024) 4 else 1
+            val chunk = (size + parts - 1) / parts
+            val written = java.util.concurrent.atomic.AtomicLong(0)
+            val raf = java.io.RandomAccessFile(file, "rw")
+            raf.setLength(size)
+            try {
+                coroutineScope {
+                    (0 until parts).map { index ->
+                        async(Dispatchers.IO) {
+                            val from = index * chunk
+                            val to = minOf(from + chunk, size) - 1
+                            if (from > to) return@async
+                            var attempt = 0
+                            var lastError: Exception? = null
+                            while (attempt < urls.size) {
+                                val url = urls[attempt % urls.size]
+                                try {
+                                    fetchRange(url, file, raf, from, to, release.size) { delta ->
+                                        val now = written.addAndGet(delta)
+                                        progress(now, release.size)
+                                    }
+                                    return@async
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
+                                } catch (error: Exception) {
+                                    lastError = error
+                                    attempt++
+                                }
+                            }
+                            throw lastError ?: IOException("分块下载失败")
+                        }
+                    }.awaitAll()
                 }
+            } finally {
+                raf.close()
             }
-            if (!done) throw lastError ?: IOException("下载失败")
             verify(context, file, release)
             file
         } catch (error: Exception) {
@@ -65,7 +94,55 @@ object UpdateDownloader {
         }
     }
 
+    /** 下载单个区间并写入指定偏移；服务端不支持 Range 时回退整包下载。 */
+    private fun fetchRange(
+        url: String,
+        file: File,
+        raf: java.io.RandomAccessFile,
+        from: Long,
+        to: Long,
+        total: Long,
+        onBytes: (Long) -> Unit,
+    ) {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "KuaishouTV-Updater")
+            .header("Range", "bytes=$from-$to")
+            .build()
+        val response = client.newCall(request).execute()
+        response.use {
+            if (it.code != 206) {
+                // 不支持分块：整包下载后直接返回（由外层校验）
+                if (it.code == 200) {
+                    it.body?.byteStream()?.use { input ->
+                        file.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                    return
+                }
+                throw IOException("HTTP ${it.code}")
+            }
+            val body = it.body ?: throw IOException("empty body")
+            val buffer = ByteArray(64 * 1024)
+            var position = from
+            body.byteStream().use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    synchronized(raf) {
+                        raf.seek(position)
+                        raf.write(buffer, 0, count)
+                    }
+                    position += count
+                    onBytes(count.toLong())
+                }
+            }
+            if (position != to + 1) throw IOException("分块长度不匹配")
+        }
+    }
+
     private fun downloadFrom(url: String, release: AvailableRelease, file: File, progress: (Long, Long) -> Unit) {
+        val startedAt = System.currentTimeMillis()
+        var received = 0L
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", "KuaishouTV-Updater")
@@ -84,9 +161,17 @@ object UpdateDownloader {
                         val count = input.read(buffer)
                         if (count < 0) break
                         written += count
+                        received += count
                         if (written > MAX_APK_BYTES) throw IOException("安装包过大")
                         output.write(buffer, 0, count)
                         progress(written, total)
+                        // 低速自动切换：跑了 6 秒仍低于 120 KB/s 就换下一个线路
+                        val elapsed = System.currentTimeMillis() - startedAt
+                        if (elapsed > 6_000 && received * 1000 / elapsed < 120 * 1024 &&
+                            written < total - 512 * 1024
+                        ) {
+                            throw IOException("当前线路过慢，切换下一个")
+                        }
                     }
                 }
             }
