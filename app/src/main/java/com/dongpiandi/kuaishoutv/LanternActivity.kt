@@ -30,6 +30,7 @@ import com.dongpiandi.kuaishoutv.player.api.KuaishouPlayer
 import kotlinx.coroutines.launch
 import com.dongpiandi.kuaishoutv.network.KuaishouSession
 import com.dongpiandi.kuaishoutv.model.ShortVideo
+import com.dongpiandi.kuaishoutv.updater.AppUpdater
 import com.dongpiandi.kuaishoutv.model.LiveRoom
 import com.dongpiandi.kuaishoutv.model.LiveCategory
 import com.dongpiandi.kuaishoutv.HomeSection as Section
@@ -82,6 +83,8 @@ class LanternActivity : DesignPointsActivity() {
     private val accountAdapter = HomeRowAdapter(::playCard, ::showLocalFollowMenu)
     /** 收藏分区：video = 推荐页收藏，live = 直播收藏。 */
     private var favoriteKind = "video"
+    /** 「设置」标签（自更新入口），独立于原有的收藏/最近观看逻辑。 */
+    private var settingsSelected = false
     private val favoriteCards = mutableListOf<CardItem>()
     /** 收藏列表签名：内容没变化就不重建列表，避免点按被覆盖。 */
     private var favoriteSignature: String? = null
@@ -537,6 +540,16 @@ class LanternActivity : DesignPointsActivity() {
         binding.follow.isClickable = false
         binding.live.isVisible = true   // 上游默认关掉直播入口，这里打开以便实测快手直播链路
         setContentView(binding.root)
+        binding.settings.setOnClickListener { selectSettings() }
+        binding.settings.setOnFocusChangeListener { _, focused -> if (focused) selectSettings() }
+        binding.settingsVersion.text = "当前版本 " + runCatching {
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull().orEmpty()
+        binding.settingsCheck.setOnClickListener {
+            AppUpdater.checkManually(this, lifecycleScope) { status ->
+                runOnUiThread { binding.settingsStatus.text = status }
+            }
+        }
         KuaishouSession.warmup(this)
         binding.root.post { if (!isFinishing && !isDestroyed) KuaishouPlayer.prepare(applicationContext) }
         loadingIndicator = PageLoadingIndicator(this, binding.status, followStatusLoading = false)
@@ -693,6 +706,14 @@ class LanternActivity : DesignPointsActivity() {
             "live" -> Toast.makeText(this, R.string.home_shortcut_live_unavailable, Toast.LENGTH_SHORT).show()
             "search" -> showSearch()
             "mine" -> { selectAccount(); binding.mine.requestFocus() }
+            "settings" -> { selectAccount(); binding.mine.requestFocus(); selectSettings() }
+            "update_now" -> {
+                selectAccount()
+                selectSettings()
+                AppUpdater.checkAndInstallDirectly(this, lifecycleScope) { status ->
+                    runOnUiThread { binding.settingsStatus.text = status }
+                }
+            }
             "recommend" -> { selectFeed(Section.RECOMMEND); binding.recommend.requestFocus() }
         }
         intent.removeExtra("open_tab")
@@ -766,7 +787,7 @@ class LanternActivity : DesignPointsActivity() {
         binding.accountRetry.isVisible = accountSelected && accountState == AccountState.RETRY
         binding.accountEmpty.setText(R.string.account_empty)
         binding.accountEmpty.isVisible = emptyAccount
-        binding.list.visibility = if (live || !showList) View.INVISIBLE else View.VISIBLE
+        binding.list.visibility = if (live || !showList || settingsSelected) View.INVISIBLE else View.VISIBLE
         binding.liveList.visibility = if (live) View.VISIBLE else View.INVISIBLE
         if (!live) binding.liveSkeleton.isVisible = false
         if (showList) {
@@ -945,7 +966,28 @@ class LanternActivity : DesignPointsActivity() {
         refreshAccount()
     }
 
+    /** 进入「设置」标签：显示设置面板，收藏/最近观看列表隐藏。 */
+    private fun selectSettings() {
+        if (settingsSelected) return
+        settingsSelected = true
+        android.util.Log.i("KuaishouUpdate", "settings panel open")
+        binding.settingsPanel.isVisible = true
+        binding.settingsPanel.bringToFront()
+        binding.list.visibility = View.INVISIBLE
+        binding.liveList.visibility = View.INVISIBLE
+        binding.favoriteKinds.isVisible = false
+        binding.settingsCheck.requestFocus()
+    }
+
+    /** 离开设置面板（切回收藏 / 最近观看）。 */
+    private fun hideSettings() {
+        if (!settingsSelected) return
+        settingsSelected = false
+        binding.settingsPanel.isVisible = false
+    }
+
     private fun selectAccountSection(target: Section) {
+        hideSettings()
         if (!showAccountTabs || target !in accountSections || section == target) return
         pendingShortcutPlayback = null
         section = target

@@ -32,7 +32,10 @@
             <TextView android:id="@+id/favorites" style="@style/LanternAccountTab" android:text="收藏"
                 android:nextFocusUp="@id/mine" android:nextFocusDown="@id/favorite_kind_video" />
             <TextView android:id="@+id/history" style="@style/LanternAccountTab" android:text="最近观看"
-                android:nextFocusUp="@id/mine" />
+                android:nextFocusUp="@id/mine" android:nextFocusRight="@id/settings" />
+            <TextView android:id="@+id/settings" style="@style/LanternAccountTab" android:text="设置"
+                android:nextFocusUp="@id/mine" android:nextFocusLeft="@id/history"
+                android:nextFocusRight="@id/settings" android:nextFocusDown="@id/settings_check" />
         </LinearLayout>
         <LinearLayout android:id="@+id/favorite_kinds" android:layout_width="match_parent"
             android:layout_height="56pt" android:orientation="horizontal" android:gravity="center_vertical"
@@ -60,6 +63,19 @@
             android:visibility="gone" />
         <TextView android:id="@+id/account_retry" style="@style/LanternHomeTab" android:layout_gravity="center"
             android:nextFocusUp="@id/mine" android:text="@string/account_profile_retry" android:visibility="gone" />
+        <LinearLayout android:id="@+id/settings_panel" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_gravity="center"
+            android:orientation="vertical" android:gravity="center" android:visibility="gone">
+            <TextView android:id="@+id/settings_version" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:textColor="@color/lantern_home_foreground"
+                android:textSize="32pt" android:textStyle="bold" />
+            <TextView android:id="@+id/settings_check" style="@style/LanternAccountTab"
+                android:layout_marginTop="26pt" android:text="检查更新" />
+            <TextView android:id="@+id/settings_status" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:layout_marginTop="18pt"
+                android:textColor="@color/lantern_home_foreground_muted" android:textSize="20pt"
+                android:maxWidth="900pt" android:gravity="center" />
+        </LinearLayout>
         <TextView android:id="@+id/feed_retry" style="@style/LanternHomeTab" android:layout_gravity="center"
             android:gravity="center" android:maxLines="3" android:visibility="gone" />
         <TextView android:id="@+id/account_empty" android:layout_width="wrap_content" android:layout_height="wrap_content"
