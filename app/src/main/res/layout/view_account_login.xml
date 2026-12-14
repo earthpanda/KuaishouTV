@@ -22,23 +22,23 @@
                 android:layout_marginBottom="26pt"
                 android:accessibilityHeading="true"
                 android:text="@string/account_login_title"
-                android:textColor="@color/lantern_home_foreground"
+                android:textColor="@color/ks_home_foreground"
                 android:textSize="42pt"
                 android:textStyle="bold" />
 
-            <LinearLayout style="@style/LanternLoginStepRow">
-                <TextView style="@style/LanternLoginStepNumber" android:text="1" />
-                <TextView style="@style/LanternLoginStepText" android:text="@string/account_login_step_one" />
+            <LinearLayout style="@style/KuaishouLoginStepRow">
+                <TextView style="@style/KuaishouLoginStepNumber" android:text="1" />
+                <TextView style="@style/KuaishouLoginStepText" android:text="@string/account_login_step_one" />
             </LinearLayout>
 
-            <LinearLayout style="@style/LanternLoginStepRow">
-                <TextView style="@style/LanternLoginStepNumber" android:text="2" />
-                <TextView style="@style/LanternLoginStepText" android:text="@string/account_login_step_two" />
+            <LinearLayout style="@style/KuaishouLoginStepRow">
+                <TextView style="@style/KuaishouLoginStepNumber" android:text="2" />
+                <TextView style="@style/KuaishouLoginStepText" android:text="@string/account_login_step_two" />
             </LinearLayout>
 
-            <LinearLayout style="@style/LanternLoginStepRow">
-                <TextView style="@style/LanternLoginStepNumber" android:text="3" />
-                <TextView style="@style/LanternLoginStepText" android:text="@string/account_login_step_three" />
+            <LinearLayout style="@style/KuaishouLoginStepRow">
+                <TextView style="@style/KuaishouLoginStepNumber" android:text="3" />
+                <TextView style="@style/KuaishouLoginStepText" android:text="@string/account_login_step_three" />
             </LinearLayout>
         </LinearLayout>
 
@@ -53,7 +53,7 @@
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="400pt"
-                android:background="@drawable/lantern_login_qr_background">
+                android:background="@drawable/ks_login_qr_background">
 
                 <ImageView
                     android:id="@+id/login_qr"
@@ -78,12 +78,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="52pt"
                 android:layout_marginTop="8pt"
-                android:background="@drawable/lantern_home_tab_background"
+                android:background="@drawable/ks_home_tab_background"
                 android:gravity="center"
                 android:nextFocusUp="@id/mine"
                 android:paddingHorizontal="20pt"
                 android:text="@string/account_login_loading"
-                android:textColor="@color/lantern_home_tab_text"
+                android:textColor="@color/ks_home_tab_text"
                 android:textSize="22pt" />
         </LinearLayout>
 
@@ -103,7 +103,7 @@
                 android:accessibilityLiveRegion="polite"
                 android:gravity="center"
                 android:text="@string/account_login_sms_title"
-                android:textColor="@color/lantern_home_foreground"
+                android:textColor="@color/ks_home_foreground"
                 android:textSize="24pt" />
 
             <EditText
@@ -119,23 +119,23 @@
                 android:maxLength="8"
                 android:saveEnabled="false"
                 android:singleLine="true"
-                android:textColor="@color/lantern_home_foreground"
+                android:textColor="@color/ks_home_foreground"
                 android:textSize="26pt" />
 
             <TextView
                 android:id="@+id/login_sms_send"
-                style="@style/LanternHomeTab"
+                style="@style/KuaishouHomeTab"
                 android:layout_marginTop="8pt"
                 android:text="@string/account_login_sms_send" />
 
             <TextView
                 android:id="@+id/login_sms_submit"
-                style="@style/LanternHomeTab"
+                style="@style/KuaishouHomeTab"
                 android:text="@string/account_login_sms_submit" />
 
             <TextView
                 android:id="@+id/login_sms_cancel"
-                style="@style/LanternHomeTab"
+                style="@style/KuaishouHomeTab"
                 android:text="@string/account_login_sms_cancel" />
         </LinearLayout>
     </LinearLayout>

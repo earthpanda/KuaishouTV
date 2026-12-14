@@ -29,7 +29,7 @@ private val mediaResponseCleanup = Executors.newFixedThreadPool(2) { task ->
 private fun closeMediaResponse(response: okhttp3.Response) {
     mediaResponseCleanup.execute { runCatching { response.close() } }
 }
-private val mediaLogger = Logger.getLogger("LanternMediaProxy")
+private val mediaLogger = Logger.getLogger("KuaishouMediaProxy")
 private const val PREFETCH_PREFIX_BYTES = 2 * 1024 * 1024
 
 internal fun mediaRequest(url: HttpUrl, method: String = "GET",

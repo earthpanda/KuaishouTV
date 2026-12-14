@@ -29,29 +29,29 @@
     <string name="account_watch_recommendations">去观看</string>
     <string name="account_recommendations_unavailable">推荐暂时不可用，请重试</string>
 
-    <style name="LanternLoginStepRow">
+    <style name="KuaishouLoginStepRow">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginBottom">16pt</item>
         <item name="android:gravity">center_vertical</item>
         <item name="android:orientation">horizontal</item>
     </style>
-    <style name="LanternLoginStepNumber">
+    <style name="KuaishouLoginStepNumber">
         <item name="android:layout_width">42pt</item>
         <item name="android:layout_height">42pt</item>
         <item name="android:layout_marginEnd">20pt</item>
-        <item name="android:background">@drawable/lantern_login_step_background</item>
+        <item name="android:background">@drawable/ks_login_step_background</item>
         <item name="android:gravity">center</item>
         <item name="android:includeFontPadding">false</item>
-        <item name="android:textColor">@color/lantern_home_foreground</item>
+        <item name="android:textColor">@color/ks_home_foreground</item>
         <item name="android:textSize">21pt</item>
         <item name="android:textStyle">bold</item>
     </style>
-    <style name="LanternLoginStepText">
+    <style name="KuaishouLoginStepText">
         <item name="android:layout_width">0dp</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_weight">1</item>
-        <item name="android:textColor">@color/lantern_home_foreground</item>
+        <item name="android:textColor">@color/ks_home_foreground</item>
         <item name="android:textSize">24pt</item>
     </style>
 </resources>

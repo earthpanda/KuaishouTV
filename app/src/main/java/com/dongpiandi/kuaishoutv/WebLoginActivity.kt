@@ -337,8 +337,8 @@ class WebLoginActivity : ComponentActivity() {
     }
 
     internal companion object {
-        const val EXTRA_SSO_FALLBACK = "com.earthpanda.kuaishoutv.SSO_FALLBACK"
-        const val EXTRA_PROFILE_TIMEOUT = "com.earthpanda.kuaishoutv.PROFILE_TIMEOUT"
+        const val EXTRA_SSO_FALLBACK = "com.kuaishoutv.tv.SSO_FALLBACK"
+        const val EXTRA_PROFILE_TIMEOUT = "com.kuaishoutv.tv.PROFILE_TIMEOUT"
         private const val PROFILE_TIMEOUT_MS = 20_000L
     }
 }

@@ -29,7 +29,7 @@ import okhttp3.Request
 import okhttp3.Response
 
 internal object AccountAvatarLoader {
-    private const val placeholder = R.drawable.lantern_account_avatar_placeholder
+    private const val placeholder = R.drawable.ks_account_avatar_placeholder
     private const val maxBytes = 4L * 1024 * 1024
     private val client = OkHttpClient.Builder().callTimeout(6, TimeUnit.SECONDS)
         .followSslRedirects(false).retryOnConnectionFailure(false).build()

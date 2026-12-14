@@ -23,21 +23,21 @@ internal class PageLoadingIndicator(
 ) {
     private val host = activity.findViewById<FrameLayout>(android.R.id.content)
     private val icon = ImageView(activity).apply {
-        setImageResource(R.drawable.lantern_loading_indicator)
+        setImageResource(R.drawable.ks_loading_indicator)
         imageTintList = ColorStateList.valueOf(Color.rgb(50, 131, 245))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val card = LinearLayout(activity).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        val inset = resources.designPoints(24f)
+        val inset = resources.tvScale(24f)
         setPadding(inset, inset, inset, inset)
         background = GradientDrawable().apply {
             setColor(Color.parseColor("#CC20232B"))
-            cornerRadius = resources.designPoints(16f).toFloat()
+            cornerRadius = resources.tvScale(16f).toFloat()
         }
-        elevation = resources.designPoints(16f).toFloat()
-        addView(icon, LinearLayout.LayoutParams(resources.designPoints(32f), resources.designPoints(32f)))
+        elevation = resources.tvScale(16f).toFloat()
+        addView(icon, LinearLayout.LayoutParams(resources.tvScale(32f), resources.tvScale(32f)))
         contentDescription = "加载中"
         visibility = View.GONE
     }

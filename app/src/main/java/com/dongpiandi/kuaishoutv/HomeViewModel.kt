@@ -82,7 +82,7 @@ internal class HomeViewModel(
     private class SearchVerificationRequired : Exception()
 
     private companion object {
-        val timingLogger: Logger = Logger.getLogger("LanternHttpTiming")
+        val timingLogger: Logger = Logger.getLogger("KuaishouHttpTiming")
         val liveLogger: Logger = Logger.getLogger("KuaishouLive")
         const val LIVE_PREFETCH_DELAY_MS = 150L
         const val LIVE_PREFETCH_MAX_AGE_NS = 60_000_000_000L

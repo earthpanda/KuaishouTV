@@ -23,7 +23,7 @@ import com.dongpiandi.kuaishoutv.model.UserProfile
 import com.dongpiandi.kuaishoutv.model.VideoCollection
 import kotlinx.coroutines.launch
 
-class AuthorActivity : DesignPointsActivity() {
+class AuthorActivity : TvMetricsActivity() {
     private lateinit var binding: ActivityAuthorBinding
     private lateinit var viewModel: AuthorViewModel
     private lateinit var loadingIndicator: PageLoadingIndicator

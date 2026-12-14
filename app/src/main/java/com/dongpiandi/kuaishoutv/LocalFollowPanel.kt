@@ -21,7 +21,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class LocalFollowPanel(
-    private val activity: LanternActivity,
+    private val activity: KuaishouActivity,
     private val tab: View,
     private val scroll: ScrollView,
     private val goToRecommendations: () -> Unit,
@@ -75,7 +75,7 @@ internal class LocalFollowPanel(
                 textSize = 18f
                 gravity = Gravity.CENTER
                 setPadding(16.dp, 10.dp, 16.dp, 10.dp)
-                setTextColor(activity.getColorStateList(R.color.lantern_home_tab_text))
+                setTextColor(activity.getColorStateList(R.color.ks_home_tab_text))
             }
             bindControl(button, "recommend", goToRecommendations)
             content.addView(button, LinearLayout.LayoutParams(-2, -2))
@@ -145,7 +145,7 @@ internal class LocalFollowPanel(
 
     private fun bindControl(view: View, key: String, click: () -> Unit) {
         view.id = View.generateViewId()
-        view.setBackgroundResource(R.drawable.lantern_home_tab_background)
+        view.setBackgroundResource(R.drawable.ks_home_tab_background)
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.setOnClickListener { click() }

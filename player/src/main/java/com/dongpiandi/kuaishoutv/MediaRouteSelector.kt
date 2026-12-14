@@ -30,7 +30,7 @@ internal class MediaRouteSelector {
         val started = SystemClock.elapsedRealtime()
         val preferred = urls.singleOrNull { it.routeHost() == preferredHost }
         if (preferred != null && started < preferredUntil) {
-            Log.i("LanternMediaProxy", "route mode=remembered candidates=${urls.size}")
+            Log.i("KuaishouMediaProxy", "route mode=remembered candidates=${urls.size}")
             return listOf(preferred) + (urls - preferred)
         }
 
@@ -50,7 +50,7 @@ internal class MediaRouteSelector {
                 results.cancel()
             }
         }
-        Log.i("LanternMediaProxy", "route mode=${if (winner == null) "original" else "probe"} candidates=${urls.size} elapsedMs=${SystemClock.elapsedRealtime() - started}")
+        Log.i("KuaishouMediaProxy", "route mode=${if (winner == null) "original" else "probe"} candidates=${urls.size} elapsedMs=${SystemClock.elapsedRealtime() - started}")
         return if (winner == null) urls else listOf(winner) + (urls - winner)
     }
 

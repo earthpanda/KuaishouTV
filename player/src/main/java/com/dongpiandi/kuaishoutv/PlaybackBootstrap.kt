@@ -22,13 +22,13 @@ internal object PlaybackBootstrap {
             val start = SystemClock.elapsedRealtime()
             try {
                 AndroidPlayer.initializeRuntime(appContext)
-                android.util.Log.i("LanternPlayback", "runtime warmup elapsedMs=${SystemClock.elapsedRealtime() - start}")
+                android.util.Log.i("KuaishouPlayback", "runtime warmup elapsedMs=${SystemClock.elapsedRealtime() - start}")
             } catch (cancelled: CancellationException) {
                 started.set(false)
                 throw cancelled
             } catch (error: Exception) {
                 started.set(false)
-                android.util.Log.w("LanternPlayback", "runtime warmup failed type=${error.javaClass.simpleName}")
+                android.util.Log.w("KuaishouPlayback", "runtime warmup failed type=${error.javaClass.simpleName}")
             }
         }
     }

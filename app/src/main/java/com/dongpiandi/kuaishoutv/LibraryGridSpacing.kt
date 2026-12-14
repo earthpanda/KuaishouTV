@@ -13,7 +13,7 @@ internal class LibraryGridSpacing : RecyclerView.ItemDecoration() {
         val spans = (parent.layoutManager as? GridLayoutManager)?.spanCount ?: return
         if (position == RecyclerView.NO_POSITION || spans < 1) return
         val column = position % spans
-        val gap = parent.resources.designPoints(28f)
+        val gap = parent.resources.tvScale(28f)
         val start = gap * column / spans
         val end = gap - gap * (column + 1) / spans
         if (ViewCompat.getLayoutDirection(parent) == ViewCompat.LAYOUT_DIRECTION_RTL) {
@@ -25,7 +25,7 @@ internal class LibraryGridSpacing : RecyclerView.ItemDecoration() {
         }
         // The focused 16:9 tile grows upward from its bottom edge; reserve room for
         // that growth on the first row instead of clipping it at the list boundary.
-        if (position < spans) outRect.top = parent.resources.designPoints(12f)
+        if (position < spans) outRect.top = parent.resources.tvScale(12f)
         outRect.bottom = gap
     }
 }

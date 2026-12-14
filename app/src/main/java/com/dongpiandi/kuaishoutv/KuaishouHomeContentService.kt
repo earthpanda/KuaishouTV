@@ -21,9 +21,9 @@ internal enum class HomeShortcut(val section: HomeSection, val actionId: String,
     }
 }
 
-/** Publishes public shortcuts. Playback and account data stay in LanternActivity. */
-class LanternHomeContentService : Service() {
-    private val launcher by lazy { ComponentName(this, LanternActivity::class.java) }
+/** Publishes public shortcuts. Playback and account data stay in KuaishouActivity. */
+class KuaishouHomeContentService : Service() {
+    private val launcher by lazy { ComponentName(this, KuaishouActivity::class.java) }
     private val messenger = Messenger(Handler(Looper.getMainLooper(), ::reply))
 
     override fun onBind(intent: Intent) = messenger.binder

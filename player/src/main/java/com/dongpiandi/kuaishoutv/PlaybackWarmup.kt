@@ -51,7 +51,7 @@ internal class PlaybackWarmup(val itemId: String, val urls: List<String>, val br
                 instance.state.first { it.phase == PlaybackPhase.PAUSED || it.phase == PlaybackPhase.FAILED }
             }
             standbyReady = result?.phase == PlaybackPhase.PAUSED
-            android.util.Log.i("LanternPlayback", "standby ready=$standbyReady elapsedMs=${android.os.SystemClock.elapsedRealtime() - startedAt}")
+            android.util.Log.i("KuaishouPlayback", "standby ready=$standbyReady elapsedMs=${android.os.SystemClock.elapsedRealtime() - startedAt}")
             return standbyReady
         } finally {
             if (!standbyReady) discardDecoder()

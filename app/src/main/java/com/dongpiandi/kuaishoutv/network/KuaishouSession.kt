@@ -114,6 +114,14 @@ internal object KuaishouSession {
         return if (online) "online" else "offline"
     }
 
+    /** 清掉 WebView 里的快手 cookie，下次预热会生成新的 did（换 IP 后自愈用）。 */
+    fun resetCookies() {
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+        }
+    }
+
     fun wwwCookieHeader(): String = CookieManager.getInstance().getCookie(KUAISHOU_ORIGIN).orEmpty()
 
     fun wwwCookies(): Map<String, String> = cookiesAt(KUAISHOU_ORIGIN)

@@ -178,7 +178,7 @@ internal class HomeRowAdapter(
         }
         val tile = VideoTile(context).apply {
             id = R.id.tile
-            setBackgroundResource(R.drawable.lantern_video_card_placeholder)
+            setBackgroundResource(R.drawable.ks_video_card_placeholder)
             isDuplicateParentStateEnabled = true
         }
         val cover = ImageView(context).apply {
@@ -186,19 +186,19 @@ internal class HomeRowAdapter(
             scaleType = ImageView.ScaleType.CENTER_CROP
         }
         tile.addView(cover, FrameLayout.LayoutParams(match, match))
-        val duration = TextView(context, null, 0, R.style.LanternCardDuration).apply {
+        val duration = TextView(context, null, 0, R.style.KuaishouCardDuration).apply {
             id = R.id.duration
             visibility = View.GONE
         }
         tile.addView(duration, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
-            resources.designPoints(26f),
+            resources.tvScale(26f),
             Gravity.BOTTOM or Gravity.END,
         ).apply {
-            marginEnd = resources.designPoints(8f)
+            marginEnd = resources.tvScale(8f)
             bottomMargin = marginEnd
         })
-        root.addView(tile, FrameLayout.LayoutParams(match, resources.designPoints(188.1f)))
+        root.addView(tile, FrameLayout.LayoutParams(match, resources.tvScale(188.1f)))
 
         // 直播中角标（参照快手TV直播卡片右上角红标）
         val liveBadge = TextView(context).apply {
@@ -206,10 +206,10 @@ internal class HomeRowAdapter(
             text = "直播中"
             setTextColor(0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_PT, 16f)
-            setBackgroundResource(R.drawable.lantern_live_badge)
+            setBackgroundResource(R.drawable.ks_live_badge)
             setPadding(
-                resources.designPoints(8f), resources.designPoints(3f),
-                resources.designPoints(8f), resources.designPoints(4f),
+                resources.tvScale(8f), resources.tvScale(3f),
+                resources.tvScale(8f), resources.tvScale(4f),
             )
             visibility = View.GONE
             isDuplicateParentStateEnabled = true
@@ -219,15 +219,15 @@ internal class HomeRowAdapter(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.END,
         ).apply {
-            topMargin = resources.designPoints(8f)
-            marginEnd = resources.designPoints(8f)
+            topMargin = resources.tvScale(8f)
+            marginEnd = resources.tvScale(8f)
         })
         val followBadge = if (isFollowing != null) TextView(context).apply {
             text = "已关注"
             setTextColor(0xFFFFFFFF.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_PT, 16f)
-            setBackgroundResource(R.drawable.lantern_home_tab_background)
-            val padding = resources.designPoints(6f)
+            setBackgroundResource(R.drawable.ks_home_tab_background)
+            val padding = resources.tvScale(6f)
             setPadding(padding, padding, padding, padding)
             visibility = View.GONE
             tile.addView(this, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
@@ -236,7 +236,7 @@ internal class HomeRowAdapter(
             })
         } else null
 
-        val titleColors = context.getColorStateList(R.color.lantern_card_title)
+        val titleColors = context.getColorStateList(R.color.ks_card_title)
         val title = TextView(context).apply {
             id = R.id.title
             setSingleLine(true)
@@ -245,8 +245,8 @@ internal class HomeRowAdapter(
             setTextColor(titleColors.defaultColor)
             setTextSize(TypedValue.COMPLEX_UNIT_PT, 20f)
         }
-        root.addView(title, FrameLayout.LayoutParams(match, resources.designPoints(26f)).apply {
-            topMargin = resources.designPoints(194f)
+        root.addView(title, FrameLayout.LayoutParams(match, resources.tvScale(26f)).apply {
+            topMargin = resources.tvScale(194f)
         })
 
         // 副行：主播名 · N人在线（仅直播卡片显示）
@@ -254,34 +254,34 @@ internal class HomeRowAdapter(
             id = R.id.subtitle
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END
-            setTextColor(context.getColor(R.color.lantern_home_foreground_muted))
+            setTextColor(context.getColor(R.color.ks_home_foreground_muted))
             setTextSize(TypedValue.COMPLEX_UNIT_PT, 15f)
             visibility = View.GONE
         }
-        root.addView(subtitle, FrameLayout.LayoutParams(match, resources.designPoints(18f)).apply {
-            topMargin = resources.designPoints(219f)
+        root.addView(subtitle, FrameLayout.LayoutParams(match, resources.tvScale(18f)).apply {
+            topMargin = resources.tvScale(219f)
         })
 
         return Card(
             root, tile, title, subtitle, liveBadge, followBadge, CardCoverState(cover),
-            context.getDrawable(R.drawable.lantern_video_card_border),
+            context.getDrawable(R.drawable.ks_video_card_border),
             titleColors.defaultColor, titleColors.getColorForState(focusedState, titleColors.defaultColor),
         ).also { configureCardFocus(root, tile, it::setFocusVisual) }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder {
         val resources = parent.resources
-        val width = resources.designPoints(334.4f)
-        val gap = resources.designPoints(28f)
+        val width = resources.tvScale(334.4f)
+        val gap = resources.tvScale(28f)
         val row = FrameLayout(parent.context).apply {
-            layoutParams = RecyclerView.LayoutParams(width * VIDEO_GRID_COLUMNS + gap * (VIDEO_GRID_COLUMNS - 1), resources.designPoints(236f))
+            layoutParams = RecyclerView.LayoutParams(width * VIDEO_GRID_COLUMNS + gap * (VIDEO_GRID_COLUMNS - 1), resources.tvScale(236f))
             clipChildren = false
             clipToPadding = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         }
         val cards = (0 until VIDEO_GRID_COLUMNS).map { column ->
             val card = if (precreatedCards.isEmpty()) createCard(parent) else precreatedCards.removeFirst()
-            val params = FrameLayout.LayoutParams(width, resources.designPoints(236f)).apply {
+            val params = FrameLayout.LayoutParams(width, resources.tvScale(236f)).apply {
                 marginStart = column * (width + gap)
             }
             row.addView(card.root, params)

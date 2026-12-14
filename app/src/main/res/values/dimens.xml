@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="lantern_content_grid_inset">68pt</dimen>
+    <dimen name="ks_content_grid_inset">68pt</dimen>
 </resources>

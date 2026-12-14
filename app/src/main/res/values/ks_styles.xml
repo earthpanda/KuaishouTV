@@ -1,5 +1,5 @@
 <resources>
-    <style name="LanternCardDuration">
+    <style name="KuaishouCardDuration">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">26pt</item>
         <item name="android:layout_gravity">bottom|end</item>
@@ -17,63 +17,63 @@
         <item name="android:importantForAccessibility">no</item>
         <item name="android:visibility">gone</item>
     </style>
-    <style name="LanternAction">
+    <style name="KuaishouAction">
         <item name="android:layout_width">wrap_content</item><item name="android:layout_height">48dp</item>
         <item name="android:layout_marginEnd">10dp</item><item name="android:paddingHorizontal">20dp</item>
         <item name="android:gravity">center</item><item name="android:textColor">#FFFFFF</item><item name="android:textSize">16sp</item>
-        <item name="android:background">@drawable/lantern_card_background</item><item name="android:focusable">true</item><item name="android:clickable">true</item>
+        <item name="android:background">@drawable/ks_card_background</item><item name="android:focusable">true</item><item name="android:clickable">true</item>
     </style>
-    <style name="LanternNav" parent="LanternAction">
-        <item name="android:background">@drawable/lantern_nav_background</item>
-        <item name="android:textColor">@color/lantern_nav_text</item>
+    <style name="KuaishouNav" parent="KuaishouAction">
+        <item name="android:background">@drawable/ks_nav_background</item>
+        <item name="android:textColor">@color/ks_nav_text</item>
         <item name="android:textStyle">bold</item>
     </style>
-    <style name="LanternHomeTab">
+    <style name="KuaishouHomeTab">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">52pt</item>
         <item name="android:paddingHorizontal">26pt</item>
         <item name="android:gravity">center</item>
         <item name="android:textSize">25pt</item>
         <item name="android:fontFamily">sans-serif-medium</item>
-        <item name="android:background">@drawable/lantern_home_tab_background</item>
-        <item name="android:textColor">@color/lantern_home_tab_text</item>
+        <item name="android:background">@drawable/ks_home_tab_background</item>
+        <item name="android:textColor">@color/ks_home_tab_text</item>
         <item name="android:focusable">true</item>
         <item name="android:clickable">true</item>
     </style>
-    <style name="LanternPlayerNav" parent="LanternNav">
+    <style name="KuaishouPlayerNav" parent="KuaishouNav">
         <item name="android:layout_height">40dp</item>
         <item name="android:layout_marginEnd">4dp</item>
         <item name="android:paddingHorizontal">18dp</item>
         <item name="android:focusable">false</item>
     </style>
-    <style name="LanternAccountTab" parent="LanternHomeTab">
+    <style name="KuaishouAccountTab" parent="KuaishouHomeTab">
         <item name="android:layout_height">48pt</item>
         <item name="android:layout_marginEnd">10pt</item>
         <item name="android:paddingHorizontal">22pt</item>
         <item name="android:textSize">24pt</item>
     </style>
-    <style name="LanternAuthorStat">
+    <style name="KuaishouAuthorStat">
         <item name="android:layout_width">104pt</item>
         <item name="android:layout_height">wrap_content</item>
         <item name="android:layout_marginStart">18pt</item>
         <item name="android:orientation">vertical</item>
     </style>
-    <style name="LanternAuthorStatValue">
+    <style name="KuaishouAuthorStatValue">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">33pt</item>
         <item name="android:gravity">center</item>
         <item name="android:text">—</item>
-        <item name="android:textColor">@color/lantern_home_foreground</item>
+        <item name="android:textColor">@color/ks_home_foreground</item>
         <item name="android:textSize">24pt</item>
         <item name="android:singleLine">true</item>
         <item name="android:ellipsize">end</item>
         <item name="android:includeFontPadding">false</item>
     </style>
-    <style name="LanternAuthorStatLabel">
+    <style name="KuaishouAuthorStatLabel">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">22pt</item>
         <item name="android:gravity">center</item>
-        <item name="android:textColor">@color/lantern_home_foreground</item>
+        <item name="android:textColor">@color/ks_home_foreground</item>
         <item name="android:textSize">17pt</item>
         <item name="android:singleLine">true</item>
         <item name="android:includeFontPadding">false</item>

@@ -74,7 +74,7 @@ import com.dongpiandi.kuaishoutv.data.appendUniqueFeedItems
 private const val LIVE_STALL_TIMEOUT_MS = 25_000L
 private const val LIVE_BUFFER_NOTICE_MS = 2_000L
 
-internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTextureListener {
+internal class TvPlayerActivity : TvMetricsActivity(), TextureView.SurfaceTextureListener {
     private lateinit var binding: ActivityTvPlayerBinding
     private var player: AndroidPlayer? = null
     private var proxy: MediaProxy? = null
@@ -336,7 +336,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         // loadNetwork replaces the old source on the same SDK session. Do not stop,
         // time out and create a second graphics context while teardown is still running.
         val previousStop = if (preparedPlayer == null && previousPlayer != null) stopWait?.takeIf { it.player === previousPlayer } else null
-        android.util.Log.i("LanternPlayback", "switch handoff elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${preparedPlayer != null}")
+        android.util.Log.i("KuaishouPlayback", "switch handoff elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${preparedPlayer != null}")
         proxy?.close(); proxy = null
         snapshot = PlaybackSnapshot()
         handledEnd = false
@@ -388,10 +388,10 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 restoreMs = item.video?.let { video ->
                     playbackData.resumePosition(video)
                 } ?: 0L
-                android.util.Log.i("LanternPlayback", "switch prepared elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${preparedPlayer != null} restore=${restoreMs > 1000}")
+                android.util.Log.i("KuaishouPlayback", "switch prepared elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${preparedPlayer != null} restore=${restoreMs > 1000}")
                 val candidates = item.playbackUrls()
                 val urls = if (item.live) candidates else nextCandidate?.urls ?: mediaRoutes.order(candidates)
-                if (!item.live) android.util.Log.i("LanternPlayback", "source candidates=${urls.size}")
+                if (!item.live) android.util.Log.i("KuaishouPlayback", "source candidates=${urls.size}")
                 var retries = 0
                 val requestedLiveCandidate = selectedLiveCandidate
                 var liveCandidate = requestedLiveCandidate
@@ -407,7 +407,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     livePlayback = resolution
                     renderLiveControls()
                     val quality = resolution.qualities.getOrNull(resolution.qualityIndex)
-                    android.util.Log.i("LanternPlayback", "live source quality=${quality?.name} bitrateKbps=${quality?.bitrateKbps} format=${quality?.format}")
+                    android.util.Log.i("KuaishouPlayback", "live source quality=${quality?.name} bitrateKbps=${quality?.bitrateKbps} format=${quality?.format}")
                     resolution.streamUrl
                 } ?: urls.takeIf { it.isNotEmpty() }?.let { it[retries % it.size] } ?: item.url
                 forceLiveRefresh = false
@@ -418,7 +418,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     surface?.let(it::setSurface)
                 }
                 var result = if (retries == 0 && created === preparedPlayer) created.play() else loadSource(created, bridge, item.live)
-                android.util.Log.i("LanternPlayback", "switch command elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${created === preparedPlayer} accepted=${result !is CommandResult.Rejected}")
+                android.util.Log.i("KuaishouPlayback", "switch command elapsedMs=${SystemClock.elapsedRealtime() - startedAt} standby=${created === preparedPlayer} accepted=${result !is CommandResult.Rejected}")
                 if (result is CommandResult.Rejected && created === preparedPlayer) {
                     standbyDecoderEnabled = false
                     val release = retirePlayer(created)
@@ -478,7 +478,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     }
                     if (!item.live && hasPicture && value.phase == PlaybackPhase.PLAYING && binding.videoCover.visibility == View.VISIBLE) {
                         binding.videoCover.visibility = View.GONE
-                        android.util.Log.i("LanternPlayback", "playing elapsedMs=${SystemClock.elapsedRealtime() - startedAt} warmed=$wasWarmed standby=${created === preparedPlayer}")
+                        android.util.Log.i("KuaishouPlayback", "playing elapsedMs=${SystemClock.elapsedRealtime() - startedAt} warmed=$wasWarmed standby=${created === preparedPlayer}")
                     }
                     if (value.phase == PlaybackPhase.PLAYING && !warmupScheduled) {
                         warmupScheduled = true
@@ -519,11 +519,11 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                         val elapsed = android.os.SystemClock.elapsedRealtime() - pendingSeekStartedMs
                         if (kotlin.math.abs(value.positionMs - target) <= 2000 ||
                             (value.phase == PlaybackPhase.PLAYING && value.positionMs > target && value.positionMs - target <= elapsed + 2000)) {
-                            android.util.Log.i("LanternPlayback", "seek completed positionMs=${value.positionMs} targetMs=$target")
+                            android.util.Log.i("KuaishouPlayback", "seek completed positionMs=${value.positionMs} targetMs=$target")
                             pendingSeekTarget = null
                             if (queuedSeekTarget != null && remoteSeek == null) handler.post(commitQueuedSeek)
                         } else if (elapsed > 10_000) {
-                            android.util.Log.w("LanternPlayback", "seek timed out positionMs=${value.positionMs} targetMs=$target")
+                            android.util.Log.w("KuaishouPlayback", "seek timed out positionMs=${value.positionMs} targetMs=$target")
                             pendingSeekTarget = null
                             queuedSeekTarget = null
                         }
@@ -563,7 +563,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     created.pause()
                 }
                 if (!item.live && (code == PlaybackErrorCode.SOURCE_IO || missingVideo)) mediaRoutes.recordFailure(mediaUrl)
-                android.util.Log.w("LanternPlayback", "playback failed code=$code missingVideo=$missingVideo positionMs=$lastPosition retry=$retries")
+                android.util.Log.w("KuaishouPlayback", "playback failed code=$code missingVideo=$missingVideo positionMs=$lastPosition retry=$retries")
                 if (!outputFallback && code == PlaybackErrorCode.OUTPUT_FAILED) {
                     // Reopen the same media after a renderer failure, not the next URL.
                     standbyDecoderEnabled = false
@@ -579,7 +579,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     if (stopWait === release) stopWait = null
                     proxy?.close(); proxy = null
                     outputFallback = true
-                    android.util.Log.i("LanternPlayback", "reopen source after output failure sourceAttempt=$retries")
+                    android.util.Log.i("KuaishouPlayback", "reopen source after output failure sourceAttempt=$retries")
                     speedApplied = false
                     restoreMs = lastPosition
                     restored = false
@@ -592,7 +592,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 if (!item.live && searchingForPicture && retries >= urls.lastIndex) {
                     snapshot = failure.copy(phase = PlaybackPhase.FAILED)
                     updateKeepScreenOn()
-                    android.util.Log.i("LanternPlayback", "skip no video attempts=${retries + 1} candidates=${urls.size}")
+                    android.util.Log.i("KuaishouPlayback", "skip no video attempts=${retries + 1} candidates=${urls.size}")
                     changeVideo(1, showEndControls = false)
                     break
                 }
@@ -639,7 +639,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                 binding.status.text = e.message ?: "播放失败"
                 if (item.live) {
                     val resolution = e as? LiveResolutionException
-                    android.util.Log.w("LanternPlayback", "live load failed type=${e.javaClass.simpleName} reason=${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}")
+                    android.util.Log.w("KuaishouPlayback", "live load failed type=${e.javaClass.simpleName} reason=${e.cause?.javaClass?.simpleName ?: e.javaClass.simpleName}")
                     val kind = resolution?.kind ?: LiveFailureKind.PLAYBACK
                     finishFailedLive(generation, kind, resolution?.roomRefreshFailed == true)
                 } else if (!searchingForPicture) setControls(true)
@@ -699,7 +699,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         proxy?.close()
         proxy = null
         val failure = liveFailures.record(kind, roomRefreshFailed)
-        android.util.Log.w("LanternPlayback", "live playback exhausted index=$itemIndex kind=${failure.kind} consecutive=${failure.consecutive} breaker=${failure.categoryUnavailable}")
+        android.util.Log.w("KuaishouPlayback", "live playback exhausted index=$itemIndex kind=${failure.kind} consecutive=${failure.consecutive} breaker=${failure.categoryUnavailable}")
         if (panel.isNotEmpty()) closePanel()
         showLiveRetry(failure)
     }
@@ -752,7 +752,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && activeItem?.live == true) {
             android.util.Log.i(
-                "LanternPlayback",
+                "KuaishouPlayback",
                 "live key=${event.keyCode} panel=$panel controls=${binding.bottomControls.isVisible} " +
                     "focus=${currentFocus?.javaClass?.simpleName}"
             )
@@ -932,7 +932,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         val target = queuedSeekTarget ?: return
         queuedSeekTarget = null
         val result = player?.seekTo(target, SeekMode.ACCURATE)
-        android.util.Log.i("LanternPlayback", "seek submitted: positionMs=${snapshot.positionMs} targetMs=$target accepted=${result is CommandResult.Accepted}")
+        android.util.Log.i("KuaishouPlayback", "seek submitted: positionMs=${snapshot.positionMs} targetMs=$target accepted=${result is CommandResult.Accepted}")
         if (result is CommandResult.Accepted) {
             pendingSeekTarget = target
             pendingSeekStartedMs = SystemClock.elapsedRealtime()
@@ -1001,7 +1001,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         if (panel.isNotEmpty()) closePanel()
         itemIndex = targetIndex
         playbackData.index = targetIndex
-        android.util.Log.i("LanternPlayback", "live switch from=$previous to=$targetIndex source=user")
+        android.util.Log.i("KuaishouPlayback", "live switch from=$previous to=$targetIndex source=user")
         val direction = if (delta < 0) "上一个" else "下一个"
         android.widget.Toast.makeText(this, "$direction：${target.author.ifBlank { target.title }}", android.widget.Toast.LENGTH_SHORT).show()
         startItem()
@@ -1063,7 +1063,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
     }
     private fun configurePlaybackTouch() {
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
-        val swipeDistance = maxOf(touchSlop * 3f, resources.designPoints(48f).toFloat())
+        val swipeDistance = maxOf(touchSlop * 3f, resources.tvScale(48f).toFloat())
         var downX = 0f
         var downY = 0f
         var tracking = false
@@ -1073,7 +1073,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             if (panel.isEmpty()) {
                 val show = !binding.bottomControls.isVisible
                 if (show) showPlaybackControls() else setControls(false)
-                android.util.Log.i("LanternPlayback", "touch controlsVisible=$show")
+                android.util.Log.i("KuaishouPlayback", "touch controlsVisible=$show")
             }
         }
         binding.playbackTouchTarget.setOnTouchListener { view, event ->
@@ -1150,7 +1150,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
         val rows = entries.map { it.first }
         binding.panelList.adapter = RowAdapter(rows, { index -> entries.getOrNull(index)?.second?.invoke() }, isSettings = true)
         focusPanelRow(0)
-        android.util.Log.i("LanternPlayback", "player menu open live=${item.live} items=${rows.size}")
+        android.util.Log.i("KuaishouPlayback", "player menu open live=${item.live} items=${rows.size}")
     }
 
     /** 收藏 / 取消收藏当前点播视频（本地存储，不依赖登录）。 */
@@ -1275,7 +1275,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
                     throw error
                 } catch (error: Exception) {
                     liveDanmakuExhausted = true
-                    android.util.Log.w("LanternPlayback", "live danmaku failed type=${error.javaClass.simpleName}")
+                    android.util.Log.w("KuaishouPlayback", "live danmaku failed type=${error.javaClass.simpleName}")
                     Toast.makeText(this@TvPlayerActivity, "弹幕连接失败", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1379,7 +1379,7 @@ internal class TvPlayerActivity : DesignPointsActivity(), TextureView.SurfaceTex
             closePanel()
             selectedLiveCandidate = choice.index
             if (choice.value != current) {
-                android.util.Log.i("LanternPlayback", "live quality selected index=${choice.index}")
+                android.util.Log.i("KuaishouPlayback", "live quality selected index=${choice.index}")
                 startItem()
             }
         }

@@ -23,7 +23,7 @@ import androidx.leanback.widget.ViewHolderTask
 import androidx.recyclerview.widget.AsyncListDiffer
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
-import com.dongpiandi.kuaishoutv.databinding.ActivityLanternBinding
+import com.dongpiandi.kuaishoutv.databinding.ActivityKuaishouBinding
 import com.dongpiandi.kuaishoutv.databinding.ItemVideoCardBinding
 import com.dongpiandi.kuaishoutv.databinding.ItemAccountVideoBinding
 import com.dongpiandi.kuaishoutv.player.api.KuaishouPlayer
@@ -36,8 +36,8 @@ import com.dongpiandi.kuaishoutv.model.LiveCategory
 import com.dongpiandi.kuaishoutv.HomeSection as Section
 
 
-class LanternActivity : DesignPointsActivity() {
-    private lateinit var binding: ActivityLanternBinding
+class KuaishouActivity : TvMetricsActivity() {
+    private lateinit var binding: ActivityKuaishouBinding
     private lateinit var loadingIndicator: PageLoadingIndicator
     private val homeViewModel by lazy {
         ViewModelProvider(this, viewModelFactory {
@@ -91,7 +91,7 @@ class LanternActivity : DesignPointsActivity() {
     private val navigationImagePause by lazy { NavigationImagePause(this) }
     private val listEntryAnchors = mutableMapOf<Section, View>()
     private var lastSearchKeyword = ""
-    private val searchEnabled get() = resources.getBoolean(R.bool.lantern_search_enabled)
+    private val searchEnabled get() = resources.getBoolean(R.bool.ks_search_enabled)
     private val searchLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         result.data?.getStringExtra(SearchActivity.EXTRA_KEYWORD)?.let { lastSearchKeyword = it }
     }
@@ -359,7 +359,7 @@ class LanternActivity : DesignPointsActivity() {
     private fun logLiveCategoryFocus(from: View?, to: View) {
         val source = (from as? TextView)?.text ?: "房间列表"
         val destination = (to as? TextView)?.text ?: "房间列表"
-        android.util.Log.d("LanternCategoryFocus", "$source -> $destination")
+        android.util.Log.d("KuaishouCategoryFocus", "$source -> $destination")
     }
 
     private fun returnFocusAboveList(): Boolean {
@@ -409,7 +409,7 @@ class LanternActivity : DesignPointsActivity() {
                     } catch (error: Exception) {
                         android.util.Log.w("KuaishouFavorite", "open live favorite failed id=${card.id} error=${error.javaClass.simpleName}")
                         android.widget.Toast.makeText(
-                            this@LanternActivity, "该直播暂时无法播放", android.widget.Toast.LENGTH_SHORT
+                            this@KuaishouActivity, "该直播暂时无法播放", android.widget.Toast.LENGTH_SHORT
                         ).show()
                     }
                 }
@@ -521,7 +521,7 @@ class LanternActivity : DesignPointsActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lastSearchKeyword = savedInstanceState?.getString(SearchActivity.EXTRA_KEYWORD).orEmpty()
-        binding = ActivityLanternBinding.inflate(layoutInflater)
+        binding = ActivityKuaishouBinding.inflate(layoutInflater)
         binding.liveCategoryStrip.isSmoothScrollingEnabled = false
         followPanel = LocalFollowPanel(this, binding.follow, binding.followList, {
             binding.favoriteKindVideo.setOnClickListener { selectFavoriteKind("video") }
@@ -797,6 +797,7 @@ class LanternActivity : DesignPointsActivity() {
     }
 
     private fun selectFeed(target: Section) {
+        hideSettings()
         pendingShortcutPlayback = null
         homeViewModel.clearProfile()
         val changed = section != target || accountSelected || followSelected
@@ -893,13 +894,13 @@ class LanternActivity : DesignPointsActivity() {
     }
 
     private fun buildLiveSkeleton() {
-        val gap = resources.designPoints(14f)
+        val gap = resources.tvScale(14f)
         repeat(2) {
             val row = android.widget.LinearLayout(this)
             repeat(VIDEO_GRID_COLUMNS) { column ->
                 row.addView(View(this).apply {
-                    setBackgroundResource(R.drawable.lantern_video_card_placeholder)
-                }, android.widget.LinearLayout.LayoutParams(0, resources.designPoints(188.1f), 1f).apply {
+                    setBackgroundResource(R.drawable.ks_video_card_placeholder)
+                }, android.widget.LinearLayout.LayoutParams(0, resources.tvScale(188.1f), 1f).apply {
                     if (column > 0) marginStart = gap
                 })
             }
@@ -976,7 +977,14 @@ class LanternActivity : DesignPointsActivity() {
         binding.list.visibility = View.INVISIBLE
         binding.liveList.visibility = View.INVISIBLE
         binding.favoriteKinds.isVisible = false
-        binding.settingsCheck.requestFocus()
+        // 设置激活时清掉分区的选中态，避免两个胶囊同时亮着。
+        binding.favorites.isSelected = false
+        binding.history.isSelected = false
+        binding.works.isSelected = false
+        binding.liked.isSelected = false
+        binding.settings.isSelected = true
+        // 不抢焦点：光标保留在「设置」标签上，按下键才进入「检查更新」。
+        if (!binding.settings.hasFocus()) binding.settings.requestFocus()
     }
 
     /** 离开设置面板（切回收藏 / 最近观看）。 */
@@ -984,6 +992,14 @@ class LanternActivity : DesignPointsActivity() {
         if (!settingsSelected) return
         settingsSelected = false
         binding.settingsPanel.isVisible = false
+        binding.settings.isSelected = false
+        binding.favorites.isSelected = !settingsSelected && section == Section.FAVORITES
+        binding.history.isSelected = !settingsSelected && section == Section.HISTORY
+        binding.works.isSelected = !settingsSelected && section == Section.WORKS
+        binding.liked.isSelected = !settingsSelected && section == Section.LIKED
+        binding.settings.isSelected = settingsSelected
+        // 恢复到当前分区的正常列表显示
+        showActiveGrid()
     }
 
     private fun selectAccountSection(target: Section) {
@@ -1052,15 +1068,16 @@ class LanternActivity : DesignPointsActivity() {
         pendingAccountWatchFocus = null
         openingRecommendations = false
         binding.accountWatch.isVisible = false
-        binding.recommend.isSelected = section == Section.RECOMMEND
-        binding.live.isSelected = section == Section.LIVE
+        binding.recommend.isSelected = !settingsSelected && section == Section.RECOMMEND
+        binding.live.isSelected = !settingsSelected && section == Section.LIVE
         binding.mine.isSelected = section in Section.accountSections
         nextAutoLoadMs = 0
         if (showAccountTabs) accountSection = section
-        binding.works.isSelected = section == Section.WORKS
-        binding.favorites.isSelected = section == Section.FAVORITES
-        binding.history.isSelected = section == Section.HISTORY
-        binding.liked.isSelected = section == Section.LIKED
+        binding.works.isSelected = !settingsSelected && section == Section.WORKS
+        binding.favorites.isSelected = !settingsSelected && section == Section.FAVORITES
+        binding.history.isSelected = !settingsSelected && section == Section.HISTORY
+        binding.liked.isSelected = !settingsSelected && section == Section.LIKED
+        binding.settings.isSelected = settingsSelected
         showActiveGrid()
         val grid = activeGrid
         val selectedAdapter = if (showAccountTabs) accountAdapter else if (section == Section.LIVE) liveAdapter else adapter
@@ -1115,6 +1132,10 @@ class LanternActivity : DesignPointsActivity() {
         homeViewModel.requestMore(lastCard)
     }
 
+    /**
+     * 推荐返回“成功但空列表”时（多半是换了 IP、cookie 还绑在旧 IP），
+     * 清掉 cookie 重新预热后重试一次。整个进程只做一次。
+     */
     private fun renderRecommendation(page: HomePageState) {
         val first = page.cards.firstOrNull()?.id
         if (first != null && recommendationFirstId != null && recommendationFirstId != first) {
@@ -1214,6 +1235,7 @@ class LanternActivity : DesignPointsActivity() {
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
+        if (!showAccountTabs && settingsSelected) hideSettings()
         binding.favoriteKinds.isVisible = showAccountTabs && page.section == Section.FAVORITES
         when {
             showAccountTabs && page.section == Section.FAVORITES -> Unit
@@ -1420,11 +1442,12 @@ internal fun configureCardFocus(
             showFocus(focused, behavior?.isSinglePress != false)
         }
     }
+
 }
 
 internal fun applyCardFocus(tile: android.view.View, focused: Boolean, animate: Boolean) {
     val scale = if (focused) 1.05f else 1f
-    val lift = if (focused) tile.resources.designPoints(16f).toFloat() else 0f
+    val lift = if (focused) tile.resources.tvScale(16f).toFloat() else 0f
     tile.animate().cancel()
     if (animate) {
         tile.animate().scaleX(scale).scaleY(scale).translationZ(lift)
@@ -1440,4 +1463,5 @@ internal fun applyCardFocus(tile: android.view.View, focused: Boolean, animate: 
 internal fun formatVideoDuration(ms: Long): String {
     val seconds = ms.coerceAtLeast(0) / 1000
     return if (seconds >= 3600) "%d:%02d:%02d".format(seconds / 3600, seconds / 60 % 60, seconds % 60) else "%02d:%02d".format(seconds / 60, seconds % 60)
+
 }

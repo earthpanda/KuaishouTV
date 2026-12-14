@@ -14,34 +14,42 @@ android {
     ndkVersion = "29.0.14206865"
 
     defaultConfig {
-        applicationId = "com.earthpanda.kuaishoutv"
+        applicationId = "com.kuaishoutv.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 84
-        versionName = "0.1.83"
+        versionCode = 100
+        versionName = "0.2.0"
         ndk { abiFilters += "arm64-v8a" }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        // debug 与 release 共用同一把 key（团队要求：所有 TV 项目统一签名）
+        if (releaseSigning != null) {
+            create("shared") {
+                storeFile = file(releaseSigning.storeFile)
+                storePassword = releaseSigning.storePassword
+                keyAlias = releaseSigning.keyAlias
+                keyPassword = releaseSigning.keyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (releaseSigning != null) {
-                signingConfig = signingConfigs.create("release") {
-                    storeFile = file(releaseSigning.storeFile)
-                    storePassword = releaseSigning.storePassword
-                    keyAlias = releaseSigning.keyAlias
-                    keyPassword = releaseSigning.keyPassword
-                    enableV1Signing = true
-                    enableV2Signing = true
-                    enableV3Signing = true
-                }
-            }
+            if (releaseSigning != null) signingConfig = signingConfigs.getByName("shared")
         }
     }
 

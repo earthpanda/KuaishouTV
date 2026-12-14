@@ -17,7 +17,7 @@ import com.dongpiandi.kuaishoutv.databinding.ActivitySearchBinding
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class SearchActivity : DesignPointsActivity() {
+class SearchActivity : TvMetricsActivity() {
     companion object {
         internal const val EXTRA_KEYWORD = "search_keyword"
         private const val AUTO_PAGE_RESULT_LIMIT = 60

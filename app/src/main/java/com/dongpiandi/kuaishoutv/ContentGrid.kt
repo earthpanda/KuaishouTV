@@ -8,14 +8,14 @@ import android.view.KeyEvent
 
 /** Five fixed design-point columns between 68pt page margins, with 28pt gaps. */
 internal fun VerticalGridView.configureContentGrid(rows: Boolean = false) {
-    val gap = resources.designPoints(28f)
+    val gap = resources.tvScale(28f)
     setNumColumns(if (rows) 1 else VIDEO_GRID_COLUMNS)
-    val cardWidth = resources.designPoints(334.4f)
+    val cardWidth = resources.tvScale(334.4f)
     setColumnWidth(if (rows) cardWidth * VIDEO_GRID_COLUMNS + gap * (VIDEO_GRID_COLUMNS - 1) else cardWidth)
     setHorizontalSpacing(gap)
     setVerticalSpacing(gap)
-    val edge = resources.getDimensionPixelSize(R.dimen.lantern_content_grid_inset)
-    setPadding(edge, resources.designPoints(12f), edge, resources.designPoints(12f))
+    val edge = resources.getDimensionPixelSize(R.dimen.ks_content_grid_inset)
+    setPadding(edge, resources.tvScale(12f), edge, resources.tvScale(12f))
     clipChildren = false
     clipToPadding = false
     itemAnimator = null
@@ -28,7 +28,7 @@ internal fun VerticalGridView.configureContentGrid(rows: Boolean = false) {
     }
     setItemViewCacheSize(cacheSize)
     recycledViewPool.setMaxRecycledViews(0, if (rows) 4 else VIDEO_GRID_COLUMNS * 4)
-    setExtraLayoutSpace(resources.designPoints(264f))
+    setExtraLayoutSpace(resources.tvScale(264f))
     val scrollBehavior = TvGridScrollBehavior(resources.displayMetrics.density)
     setSmoothScrollByBehavior(scrollBehavior)
     setSmoothScrollMaxPendingMoves(3)
