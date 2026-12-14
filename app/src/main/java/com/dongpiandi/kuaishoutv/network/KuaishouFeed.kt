@@ -44,9 +44,20 @@ internal class KuaishouFeed {
         android.util.Log.i("KuaishouFeed", "reco page=$page request")
         var httpCode: Int? = null
         try {
+            val requestPayload = buildJsonObject {
+                put("operationName", "visionNewRecoFeed")
+                put("query", FEED_QUERY)
+                put("variables", buildJsonObject { put("page", page.toString()) })
+            }.toString()
+            android.util.Log.i("KuaishouFeedDump", "reco req=" + requestPayload)
+            android.util.Log.i(
+                "KuaishouFeedDump",
+                "reco cookies=" + KuaishouSession.wwwCookies().keys.sorted().joinToString(",")
+            )
             val body = postFeed("visionNewRecoFeed", FEED_QUERY, buildJsonObject { put("page", page.toString()) }) {
                 httpCode = it
             }
+            android.util.Log.i("KuaishouFeedDump", "reco resp=" + body.take(120))
             val payload = parseFeedPage(body, "visionNewRecoFeed")
             val videos = payload.videos()
             val rawCount = (payload["feeds"] as JsonArray).size

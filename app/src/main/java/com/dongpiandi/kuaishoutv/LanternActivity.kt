@@ -85,6 +85,8 @@ class LanternActivity : DesignPointsActivity() {
     private var favoriteKind = "video"
     /** 「设置」标签（自更新入口），独立于原有的收藏/最近观看逻辑。 */
     private var settingsSelected = false
+    /** 推荐软空时只自愈一次，避免反复刷接口。 */
+    private var recommendationSessionRecovered = false
     private val favoriteCards = mutableListOf<CardItem>()
     /** 收藏列表签名：内容没变化就不重建列表，避免点按被覆盖。 */
     private var favoriteSignature: String? = null
@@ -977,7 +979,14 @@ class LanternActivity : DesignPointsActivity() {
         binding.list.visibility = View.INVISIBLE
         binding.liveList.visibility = View.INVISIBLE
         binding.favoriteKinds.isVisible = false
-        binding.settingsCheck.requestFocus()
+        // 设置激活时清掉分区的选中态，避免两个胶囊同时亮着。
+        binding.favorites.isSelected = false
+        binding.history.isSelected = false
+        binding.works.isSelected = false
+        binding.liked.isSelected = false
+        binding.settings.isSelected = true
+        // 不抢焦点：光标保留在「设置」标签上，按下键才进入「检查更新」。
+        if (!binding.settings.hasFocus()) binding.settings.requestFocus()
     }
 
     /** 离开设置面板（切回收藏 / 最近观看）。 */
@@ -985,6 +994,12 @@ class LanternActivity : DesignPointsActivity() {
         if (!settingsSelected) return
         settingsSelected = false
         binding.settingsPanel.isVisible = false
+        binding.settings.isSelected = false
+        binding.favorites.isSelected = !settingsSelected && section == Section.FAVORITES
+        binding.history.isSelected = !settingsSelected && section == Section.HISTORY
+        binding.works.isSelected = !settingsSelected && section == Section.WORKS
+        binding.liked.isSelected = !settingsSelected && section == Section.LIKED
+        binding.settings.isSelected = settingsSelected
         // 恢复到当前分区的正常列表显示
         showActiveGrid()
     }
@@ -1055,15 +1070,16 @@ class LanternActivity : DesignPointsActivity() {
         pendingAccountWatchFocus = null
         openingRecommendations = false
         binding.accountWatch.isVisible = false
-        binding.recommend.isSelected = section == Section.RECOMMEND
-        binding.live.isSelected = section == Section.LIVE
+        binding.recommend.isSelected = !settingsSelected && section == Section.RECOMMEND
+        binding.live.isSelected = !settingsSelected && section == Section.LIVE
         binding.mine.isSelected = section in Section.accountSections
         nextAutoLoadMs = 0
         if (showAccountTabs) accountSection = section
-        binding.works.isSelected = section == Section.WORKS
-        binding.favorites.isSelected = section == Section.FAVORITES
-        binding.history.isSelected = section == Section.HISTORY
-        binding.liked.isSelected = section == Section.LIKED
+        binding.works.isSelected = !settingsSelected && section == Section.WORKS
+        binding.favorites.isSelected = !settingsSelected && section == Section.FAVORITES
+        binding.history.isSelected = !settingsSelected && section == Section.HISTORY
+        binding.liked.isSelected = !settingsSelected && section == Section.LIKED
+        binding.settings.isSelected = settingsSelected
         showActiveGrid()
         val grid = activeGrid
         val selectedAdapter = if (showAccountTabs) accountAdapter else if (section == Section.LIVE) liveAdapter else adapter
@@ -1116,6 +1132,23 @@ class LanternActivity : DesignPointsActivity() {
         if (now < nextAutoLoadMs) return
         nextAutoLoadMs = now + 1500
         homeViewModel.requestMore(lastCard)
+    }
+
+    /**
+     * 推荐返回“成功但空列表”时（多半是换了 IP、cookie 还绑在旧 IP），
+     * 清掉 cookie 重新预热后重试一次。整个进程只做一次。
+     */
+    private fun maybeRecoverRecommendationSession(page: HomePageState) {
+        if (recommendationSessionRecovered) return
+        if (!recommendationSelected) return
+        if (page.loading || page.error != null) return
+        if (page.cards.isNotEmpty()) return
+        recommendationSessionRecovered = true
+        android.util.Log.i("KuaishouUpdate", "reco empty -> reset session and retry")
+        KuaishouSession.resetCookies()
+        KuaishouSession.warmup(this) {
+            homeViewModel.refreshRecommendations()
+        }
     }
 
     private fun renderRecommendation(page: HomePageState) {
@@ -1217,6 +1250,7 @@ class LanternActivity : DesignPointsActivity() {
                 Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             }
         }
+        maybeRecoverRecommendationSession(page)
         if (!showAccountTabs && settingsSelected) hideSettings()
         binding.favoriteKinds.isVisible = showAccountTabs && page.section == Section.FAVORITES
         when {
