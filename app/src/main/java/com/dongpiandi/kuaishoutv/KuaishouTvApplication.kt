@@ -11,4 +11,5 @@ class KuaishouTvApplication : Application() {
     internal val login by lazy { KuaishouLogin(this) }
     internal val follows by lazy { LocalFollowStore(this) }
     internal val content by lazy { KuaishouContentRepository(this, KuaishouFeed(), PlaybackProgressStore(this), login = login, follows = follows) }
+    internal val homePanel by lazy { HomePanelContent(this) }
 }

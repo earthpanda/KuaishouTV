@@ -680,6 +680,43 @@ class KuaishouActivity : TvMetricsActivity() {
         val actionId = restoredShortcut ?: intent.takeIf { it.action == Intent.ACTION_VIEW }
             ?.getStringExtra(HomeShortcut.ACTION_EXTRA)
         intent.removeExtra(HomeShortcut.ACTION_EXTRA)
+        if (actionId?.startsWith(HomeShortcut.VIDEO_PREFIX) == true) {
+            val videoId = actionId.removePrefix(HomeShortcut.VIDEO_PREFIX)
+            selectFeed(Section.RECOMMEND)
+            lifecycleScope.launch {
+                val video = (application as KuaishouTvApplication).homePanel.recommendation(videoId)
+                val card = video?.let(::cardForVideo)
+                if (card == null) Toast.makeText(this@KuaishouActivity, R.string.account_recommendations_unavailable, Toast.LENGTH_SHORT).show()
+                else playKuaishou(listOf(card), 0)
+            }
+            return
+        }
+        when (actionId) {
+            HomeShortcut.HOT_LIVE.actionId, HomeShortcut.LIVE_CATEGORIES.actionId -> {
+                selectFeed(Section.LIVE)
+                binding.live.requestFocus()
+                if (actionId == HomeShortcut.HOT_LIVE.actionId && liveCategoryId != null) selectLiveCategory(null)
+                if (actionId == HomeShortcut.LIVE_CATEGORIES.actionId) {
+                    renderLiveCategories(homeViewModel.liveCategories.value)
+                    focusLiveCategory()
+                }
+                return
+            }
+            HomeShortcut.HISTORY_LIST.actionId, HomeShortcut.FAVORITES.actionId -> {
+                val target = if (actionId == HomeShortcut.FAVORITES.actionId) Section.FAVORITES else Section.HISTORY
+                pendingShortcutPlayback = null
+                hideSettings()
+                accountSection = target
+                if (accountSelected) {
+                    homeViewModel.clearProfile()
+                    refreshAccount()
+                } else {
+                    selectAccount()
+                }
+                binding.mine.requestFocus()
+                return
+            }
+        }
         when (val target = HomeShortcut.entries.firstOrNull { it.actionId == actionId }?.section) {
             Section.RECOMMEND, Section.LIVE -> {
                 selectFeed(target)

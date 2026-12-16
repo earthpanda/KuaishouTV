@@ -49,6 +49,11 @@
             </intent-filter>
         </service>
 
+        <provider
+            android:name=".HomeCoverProvider"
+            android:authorities="${applicationId}.homecovers"
+            android:exported="true" />
+
         <activity android:name=".AuthorActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".FollowActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".WebLoginActivity" android:exported="true" android:screenOrientation="landscape" />
