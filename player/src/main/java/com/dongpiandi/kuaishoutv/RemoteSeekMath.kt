@@ -1,6 +1,6 @@
 package com.dongpiandi.kuaishoutv
 
-/** Timeline movement follows PlayTV: one-percent tap and an accelerating hold. */
+/** Timeline movement follows the TV player: one-percent tap and an accelerating hold. */
 internal object RemoteSeekMath {
     fun target(originMs: Long, durationMs: Long, forward: Boolean, movingForMs: Long): Long? {
         if (durationMs <= 0) return null

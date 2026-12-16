@@ -9,7 +9,7 @@ import androidx.leanback.widget.BaseGridView
 import kotlin.math.abs
 import kotlin.math.max
 
-/** PlayTV's D-pad scrolling timings for single, rapid, and held navigation. */
+/** TV D-pad scrolling timings for single, rapid, and held navigation. */
 internal class TvGridScrollBehavior(private val density: Float) : BaseGridView.SmoothScrollByBehavior {
     private enum class Input { SINGLE, RAPID, HELD }
     private val single = PathInterpolator(0.3f, 0.35f, 0.15f, 0.89f)

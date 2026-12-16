@@ -6,7 +6,7 @@ import androidx.core.view.ViewCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 
-/** Distributes the PlayTV library gap without adding another gap to the outer edges. */
+/** Distributes the TV library gap without adding another gap to the outer edges. */
 internal class LibraryGridSpacing : RecyclerView.ItemDecoration() {
     override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
         val position = parent.getChildAdapterPosition(view)

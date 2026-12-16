@@ -5,7 +5,7 @@ import android.util.TypedValue
 import androidx.activity.ComponentActivity
 import kotlin.math.roundToInt
 
-/** Maps 1920 design points to the current screen width, as PlayTV does for TV pages. */
+/** Maps 1920 design points to the current screen width for TV pages. */
 open class TvMetricsActivity : ComponentActivity() {
     override fun getResources(): Resources = super.getResources().also { resources ->
         val metrics = resources.displayMetrics

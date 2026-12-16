@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 class NavigationImagePauseTest {
     @Test
     fun heldNavigationPausesAndRestoresOnlyItsOwnRequests() {
-        ActivityScenario.launch(LanternActivity::class.java).use { scenario ->
+        ActivityScenario.launch(KuaishouActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val manager = Glide.with(activity)
                 val grid = RecyclerView(activity)
