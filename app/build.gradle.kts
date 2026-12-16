@@ -17,8 +17,8 @@ android {
         applicationId = "com.kuaishoutv.tv"
         minSdk = 26
         targetSdk = 35
-        versionCode = 114
-        versionName = "0.2.14"
+        versionCode = 115
+        versionName = "0.2.15"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

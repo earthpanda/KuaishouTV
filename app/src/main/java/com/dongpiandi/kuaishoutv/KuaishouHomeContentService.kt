@@ -44,12 +44,13 @@ class KuaishouHomeContentService : Service() {
         val started = SystemClock.uptimeMillis()
         Log.i(TAG, "path=request waitedMs=0 items=0")
         val caller = request.replyTo
+        val protocol = request.data.getInt("protocolMajor")
+        val component = request.data.getString("component")
         if (caller == null || request.what != 1 ||
-            packageManager.getPackagesForUid(request.sendingUid)?.contains(GEN_TV_PACKAGE) != true ||
-            request.data.getInt("protocolMajor") != 1 ||
-            request.data.getString("component")?.let(ComponentName::unflattenFromString) != launcher
+            protocol != 1 ||
+            component?.let(ComponentName::unflattenFromString) != launcher
         ) {
-            Log.i(TAG, "path=rejected waitedMs=${SystemClock.uptimeMillis() - started} items=0")
+            Log.i(TAG, "path=rejected waitedMs=${SystemClock.uptimeMillis() - started} items=0 what=${request.what} protocolMajor=$protocol component=$component hasCaller=${caller != null}")
             return true
         }
 
@@ -61,7 +62,9 @@ class KuaishouHomeContentService : Service() {
         }
 
         Log.i(TAG, "path=waiting waitedMs=${SystemClock.uptimeMillis() - started} items=0")
+        val sent = java.util.concurrent.atomic.AtomicBoolean(false)
         val deadline = Runnable {
+            if (!sent.compareAndSet(false, true)) return@Runnable
             val latest = readPanel() ?: initial
             val path = when {
                 latest?.ready == true -> "cache-hit"
@@ -71,15 +74,17 @@ class KuaishouHomeContentService : Service() {
             sendSnapshot(caller, token, started, path, panel = latest)
         }
         val poll = Runnable {
+            if (sent.get()) return@Runnable
             val latest = readPanel()
             Log.i(TAG, "path=poll waitedMs=${SystemClock.uptimeMillis() - started} items=0")
-            if (latest?.ready == true) {
+            if (latest?.ready == true && sent.compareAndSet(false, true)) {
                 handler.removeCallbacks(deadline)
                 sendSnapshot(caller, token, started, "cache-hit", panel = latest)
             }
         }
-        handler.postAtTime(poll, started + 1_000L)
-        handler.postAtTime(deadline, started + 1_850L)
+        handler.postAtTime(poll, started + 300L)
+        handler.postAtTime(poll, started + 600L)
+        handler.postAtTime(deadline, started + 850L)
         return true
     }
 

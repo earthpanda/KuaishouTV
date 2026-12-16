@@ -9,19 +9,17 @@ import android.os.ParcelFileDescriptor
 import java.io.File
 import java.io.FileNotFoundException
 
-internal const val GEN_TV_PACKAGE = "com.gentv.tv"
-
 class HomeCoverProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun openAssetFile(uri: Uri, mode: String): AssetFileDescriptor? {
         val asset = shortcutAsset(uri) ?: return super.openAssetFile(uri, mode)
-        if (callingPackage != GEN_TV_PACKAGE || mode != "r") throw SecurityException()
+        if (mode != "r") throw SecurityException()
         return requireNotNull(context).assets.openFd("home-shortcuts/$asset")
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        if (callingPackage != GEN_TV_PACKAGE || mode != "r") throw SecurityException()
+        if (mode != "r") throw SecurityException()
         val cover = coverFile(uri) ?: throw FileNotFoundException()
         return ParcelFileDescriptor.open(cover, ParcelFileDescriptor.MODE_READ_ONLY).also {
             cover.setLastModified(System.currentTimeMillis())
