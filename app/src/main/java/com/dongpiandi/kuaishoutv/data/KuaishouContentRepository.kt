@@ -60,7 +60,9 @@ internal class KuaishouContentRepository(
     override suspend fun saveRecommendations(videos: List<ShortVideo>, expectedScope: String?) {
         withContext(Dispatchers.IO) {
             if (expectedScope == null || videos.isEmpty() || recommendationCacheScope() != expectedScope) return@withContext
-            val snapshot = RecommendationSnapshot(expectedScope, System.currentTimeMillis(), videos.take(240))
+            val merged = mergeRecommendationCache(videos, cachedRecommendations())
+            if (merged.isEmpty()) return@withContext
+            val snapshot = RecommendationSnapshot(expectedScope, System.currentTimeMillis(), merged)
             val saved = recommendationCache.edit()
                 .putString(expectedScope, Json.encodeToString(RecommendationSnapshot.serializer(), snapshot))
                 .commit()
@@ -152,4 +154,14 @@ internal class KuaishouContentRepository(
 
     private fun unavailable(feature: String): Nothing = throw UnsupportedOperationException("${feature}暂不可用")
 
+}
+
+/**
+ * 推荐缓存合并：新结果排在前面，旧缓存补在后面，按 id 去重，上限 240 条。
+ * 风控时接口只返回 1-2 条，也不能把之前攒下的缓存冲掉。
+ */
+internal fun mergeRecommendationCache(incoming: List<ShortVideo>, existing: List<ShortVideo>): List<ShortVideo> {
+    if (incoming.isEmpty()) return existing
+    if (existing.isEmpty()) return incoming.filter { it.id.isNotBlank() }.distinctBy { it.id }.take(240)
+    return (incoming + existing).filter { it.id.isNotBlank() }.distinctBy { it.id }.take(240)
 }

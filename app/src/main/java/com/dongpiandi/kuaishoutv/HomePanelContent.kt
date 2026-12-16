@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.os.SystemClock
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.resource.bitmap.CenterCrop
+import com.dongpiandi.kuaishoutv.data.mergeRecommendationCache
 import com.dongpiandi.kuaishoutv.model.ShortVideo
 import java.io.File
 import java.util.Locale
@@ -65,7 +66,7 @@ internal class HomePanelContent(private val app: KuaishouTvApplication) {
                 val cacheScope = repository.recommendationCacheScope()
                 val videos = repository.recommendations(1)
                 repository.saveRecommendations(videos, cacheScope)
-                publish(history, videos)
+                publish(history, mergeRecommendationCache(videos, cached))
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -82,6 +83,8 @@ internal class HomePanelContent(private val app: KuaishouTvApplication) {
     private suspend fun publish(history: ShortVideo?, videos: List<ShortVideo>) {
         val (lead, recommendations) = selectHomeVideos(history, videos)
         val previous = panel
+        // 已经有两张完整推荐时，不允许被风控小结果降级成一张或零张。
+        if (previous.ready && (lead == null || recommendations.size < 2)) return
         val leadCard = lead?.let { card(it, previous.lead) }
         val videoCards = recommendations.map { video ->
             card(video, previous.recommendations.firstOrNull { it.video.id == video.id })
