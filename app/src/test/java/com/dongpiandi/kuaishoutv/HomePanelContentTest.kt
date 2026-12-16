@@ -3,38 +3,65 @@ package com.dongpiandi.kuaishoutv
 import com.dongpiandi.kuaishoutv.data.mergeRecommendationCache
 import com.dongpiandi.kuaishoutv.model.ShortVideo
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class HomePanelContentTest {
-    private val recommendations = (1..5).map { video(it.toString()) }
+    private val recommendations = (1..10).map { video("r$it") }
+    private val favorites = (1..4).map { video("f$it") }
+    private val recents = (1..4).map { video("h$it") }
 
     @Test
-    fun firstRecommendationFillsTheLeadWithoutHistory() {
-        val (lead, cards) = selectHomeVideos(null, recommendations)
+    fun midCardsUseFirstTwoRecommendations() {
+        val selection = selectPanelVideos(recommendations, favorites, recents)
 
-        assertEquals(recommendations.first(), lead)
-        assertEquals(recommendations.drop(1).take(2), cards)
+        assertEquals(listOf("r1", "r2"), selection.recommendations.map { it.id })
     }
 
     @Test
-    fun historyLeadIsExcludedFromRecommendationSlots() {
-        val history = recommendations[1]
-        val (lead, cards) = selectHomeVideos(history, recommendations)
+    fun columnsKeepOwnOrderUpToThree() {
+        val selection = selectPanelVideos(recommendations, favorites, recents)
 
-        assertEquals(history, lead)
-        assertEquals(recommendations.filterNot { it.id == history.id }.take(2), cards)
+        assertEquals(listOf("f1", "f2", "f3"), selection.favorites.map { it.id })
+        assertEquals(listOf("h1", "h2", "h3"), selection.recents.map { it.id })
     }
 
     @Test
-    fun unusableRecommendationsDoNotFillTheLeadOrConsumeSlots() {
-        val invalid = video("invalid").copy(playUrls = emptyList())
-        assertNull(selectHomeVideos(null, listOf(invalid)).first)
+    fun shortFavoriteColumnIsFilledWithRecommendations() {
+        val selection = selectPanelVideos(recommendations, favorites.take(1), recents)
 
-        val input = listOf(invalid, recommendations[0]) + recommendations
-        val (lead, cards) = selectHomeVideos(null, input)
-        assertEquals(recommendations[0], lead)
-        assertEquals(recommendations.drop(1).take(2), cards)
+        assertEquals(3, selection.favorites.size)
+        assertEquals("f1", selection.favorites.first().id)
+        // r1/r2 已用于中列，补位从 r3 起
+        assertEquals(listOf("r3", "r4"), selection.favorites.drop(1).map { it.id })
+    }
+
+    @Test
+    fun emptyColumnsFillThreeRecommendationsEachWithoutDuplicates() {
+        val selection = selectPanelVideos(recommendations, emptyList(), emptyList())
+
+        assertEquals(3, selection.favorites.size)
+        assertEquals(3, selection.recents.size)
+        val allFill = selection.favorites.map { it.id } + selection.recents.map { it.id }
+        assertEquals(allFill.size, allFill.toSet().size)
+        assertEquals(listOf("r3", "r4", "r5"), selection.favorites.map { it.id })
+        assertEquals(listOf("r6", "r7", "r8"), selection.recents.map { it.id })
+    }
+
+    @Test
+    fun columnFillSkipsVideosAlreadyUsedByMidCardsAndOtherColumns() {
+        val selection = selectPanelVideos(recommendations, favorites.take(1), emptyList())
+
+        // 中列占用 r1/r2；收藏列 = f1 + r3/r4；最近观看列从 r5 起补
+        assertEquals(listOf("f1", "r3", "r4"), selection.favorites.map { it.id })
+        assertEquals(listOf("r5", "r6", "r7"), selection.recents.map { it.id })
+    }
+
+    @Test
+    fun unusableVideosNeverConsumeSlots() {
+        val invalid = video("bad").copy(playUrls = emptyList())
+        val selection = selectPanelVideos(listOf(invalid) + recommendations, emptyList(), emptyList())
+
+        assertEquals(listOf("r1", "r2"), selection.recommendations.map { it.id })
     }
 
     @Test
@@ -43,9 +70,8 @@ class HomePanelContentTest {
         val merged = mergeRecommendationCache(listOf(video("fresh")), cached)
 
         assertEquals(listOf("fresh", "1", "2", "3", "4", "5"), merged.map { it.id })
-        val (lead, cards) = selectHomeVideos(cached.first(), merged)
-        assertEquals(cached.first(), lead)
-        assertEquals(listOf("fresh", "2"), cards.map { it.id })
+        val selection = selectPanelVideos(merged, emptyList(), emptyList())
+        assertEquals(listOf("fresh", "1"), selection.recommendations.map { it.id })
     }
 
     @Test

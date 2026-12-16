@@ -25,6 +25,7 @@ internal enum class HomeShortcut(val section: HomeSection, val actionId: String,
     companion object {
         const val ACTION_EXTRA = "com.gentv.tv.home.ACTION_ID"
         const val VIDEO_PREFIX = "video:"
+        const val LIVE_PREFIX = "live:"
     }
 }
 
@@ -103,14 +104,14 @@ class KuaishouHomeContentService : Service() {
                 snapshot(path, panel, gridItems(panel))
             } catch (error: Exception) {
                 Log.w(TAG, "Panel build failed; sending local grid", error)
-                snapshot("local-error", null, localGridItems())
+                snapshot("local-error", null, gridItems(null))
             }
             caller.send(Message.obtain(null, 2).apply {
                 arg1 = token
                 data = Bundle().apply { putString("snapshot", payload.toString()) }
             })
             val sentPath = payload.getString("snapshotId").removePrefix("kuaishou-panel-v13-")
-            Log.i(TAG, "path=$sentPath waitedMs=${SystemClock.uptimeMillis() - started} items=8")
+            Log.i(TAG, "path=$sentPath waitedMs=${SystemClock.uptimeMillis() - started} items=${payload.optJSONArray("items")?.length() ?: 0}")
         } catch (error: Exception) {
             Log.e(TAG, "path=$path waitedMs=${SystemClock.uptimeMillis() - started} items=0 sendFailed=true", error)
         }
@@ -121,75 +122,92 @@ class KuaishouHomeContentService : Service() {
         .put("snapshotId", "kuaishou-panel-v13-$path")
         .put("template", "media_grid")
         .put("title", getString(R.string.app_name))
-        .put("privacy", if (panel?.lead != null || !panel?.recommendations.isNullOrEmpty()) "personal" else "public")
+        .put("privacy", if (panel?.lead != null || !panel?.recommendations.isNullOrEmpty() ||
+                !panel?.favorites.isNullOrEmpty() || !panel?.recents.isNullOrEmpty()) "personal" else "public")
         .put("ttlSeconds", if (panel?.ready == true) 20 else 3)
         .put("items", items)
 
     private fun gridItems(panel: HomePanelContent.Panel?): JSONArray {
-        val items = localGridItems()
-        if (panel == null) return items
-        panel.lead?.let { items.put(0, videoItem(it, resume = panel.resume)) }
-        panel.recommendations.take(2).forEachIndexed { index, card ->
-            items.put(index + 1, videoItem(card))
+        val items = JSONArray()
+        items.put(leadItem(panel?.lead))
+        val recommendations = panel?.recommendations.orEmpty()
+        for (index in 0 until 2) {
+            val card = recommendations.getOrNull(index)
+            items.put(
+                if (card != null && card.image != null) videoItem(card, "recommend-$index", showCaption = true, group = null)
+                else placeholderItem("recommend-$index", showCaption = true, group = null)
+            )
+        }
+        val favorites = panel?.favorites.orEmpty()
+        val favoritesGroup = getString(R.string.home_panel_favorites)
+        for (index in 0 until 3) {
+            val card = favorites.getOrNull(index)
+            items.put(
+                if (card != null && card.image != null) videoItem(card, "favorite-$index", showCaption = false, group = favoritesGroup)
+                else placeholderItem("favorite-$index", showCaption = false, group = favoritesGroup)
+            )
+        }
+        val recents = panel?.recents.orEmpty()
+        val recentsGroup = getString(R.string.home_shortcut_history)
+        for (index in 0 until 3) {
+            val card = recents.getOrNull(index)
+            items.put(
+                if (card != null && card.image != null) videoItem(card, "recent-$index", showCaption = false, group = recentsGroup)
+                else placeholderItem("recent-$index", showCaption = false, group = recentsGroup)
+            )
         }
         return items
     }
 
-    private fun localGridItems(): JSONArray {
-        val items = JSONArray()
-        for (slot in GRID_SLOTS) {
-            val entry = item(slot.id, getString(slot.title))
-                .put("actionId", slot.shortcut.actionId)
-                .put("image", shortcutImage(slot.shortcut))
-            if (slot.group != null) entry.put("group", getString(slot.group))
-            if (slot.showCaption) entry.put("showCaption", true)
-            items.put(entry)
-        }
-        return items
+    /** 第一主卡：直播页第一个视频；拿不到时用默认封面 +「热门直播」占位，点开直播页。 */
+    private fun leadItem(lead: HomePanelContent.LeadCard?): JSONObject {
+        val title = homeCardTitle(lead?.title.orEmpty(), getString(R.string.home_panel_live))
+        val result = JSONObject()
+            .put("id", "lead-live")
+            .put("title", title.take(80))
+            .put("activity", launcher.flattenToShortString())
+            .put("actionId", lead?.room?.let { HomeShortcut.LIVE_PREFIX + it.id } ?: HomeShortcut.HOT_LIVE.actionId)
+            .put("image", lead?.image ?: content.fallbackLeadImage() ?: shortcutImage(HomeShortcut.HOT_LIVE))
+        homeCardTitle(lead?.author.orEmpty(), "").takeIf { it.isNotBlank() }?.let { result.put("subtitle", it) }
+        return result
+    }
+
+    private fun placeholderItem(slotId: String, showCaption: Boolean, group: String?): JSONObject {
+        val result = JSONObject()
+            .put("id", slotId)
+            .put("title", getString(R.string.home_panel_recommend_video))
+            .put("activity", launcher.flattenToShortString())
+            .put("actionId", slotId)
+            .put("image", content.fallbackRecommendImage() ?: shortcutImage(HomeShortcut.RECOMMEND))
+        if (showCaption) result.put("showCaption", true)
+        if (group != null) result.put("group", group)
+        return result
     }
 
     private fun shortcutImage(shortcut: HomeShortcut) =
         "content://$packageName.homecovers/shortcut/${shortcut.actionId}"
 
-    private fun videoItem(card: HomePanelContent.CoverCard, resume: Boolean = false): JSONObject {
+    private fun videoItem(
+        card: HomePanelContent.CoverCard,
+        slotId: String,
+        showCaption: Boolean,
+        group: String?,
+    ): JSONObject {
         val video = card.video
-        val id = if (resume) "lead-resume" else HomeShortcut.VIDEO_PREFIX + video.id
-        val title = homeCardTitle(video.description.ifBlank { video.authorName }, getString(R.string.home_panel_recommend))
-        val subtitle = if (resume) title else homeCardTitle(video.authorName, "")
-        val result = item(id, if (resume) getString(R.string.home_panel_resume) else title).put("showCaption", true)
-        if (resume) result.put("actionId", HomeShortcut.RESUME.actionId)
-        result.put("image", card.image ?: shortcutImage(if (resume) HomeShortcut.RESUME else HomeShortcut.RECOMMEND))
-        val caption = listOf(subtitle, if (card.image == null) homeDuration(video.durationMs) else "")
-            .filter(String::isNotBlank).joinToString(" · ")
-        if (caption.isNotEmpty()) result.put("subtitle", caption)
+        val title = homeCardTitle(video.description.ifBlank { video.authorName }, getString(R.string.home_panel_recommend_video))
+        val author = homeCardTitle(video.authorName, "")
+        val result = JSONObject()
+            .put("id", slotId)
+            .put("title", title.take(80))
+            .put("activity", launcher.flattenToShortString())
+            .put("actionId", HomeShortcut.VIDEO_PREFIX + video.id)
+            .put("image", card.image ?: content.fallbackRecommendImage() ?: shortcutImage(HomeShortcut.RECOMMEND))
+        if (showCaption) result.put("showCaption", true)
+        if (group != null) result.put("group", group)
+        if (author.isNotBlank()) result.put("subtitle", author)
         card.progress?.let { result.put("progress", it) }
         return result
     }
-
-    private fun item(id: String, title: String) = JSONObject()
-        .put("id", id)
-        .put("title", title.take(80))
-        .put("activity", launcher.flattenToShortString())
-        .put("actionId", id)
 }
 
 private const val TAG = "KuaishouHome"
-
-private data class GridSlot(
-    val id: String,
-    val shortcut: HomeShortcut,
-    val title: Int,
-    val group: Int? = null,
-    val showCaption: Boolean = false,
-)
-
-private val GRID_SLOTS = listOf(
-    GridSlot("lead-resume", HomeShortcut.RESUME, R.string.home_panel_resume),
-    GridSlot("recommend-placeholder-1", HomeShortcut.RECOMMEND, R.string.home_panel_recommend_placeholder, showCaption = true),
-    GridSlot("recommend-placeholder-2", HomeShortcut.RECOMMEND, R.string.home_panel_recommend_placeholder, showCaption = true),
-    GridSlot("history-list", HomeShortcut.HISTORY_LIST, R.string.home_panel_history, R.string.home_panel_group_mine),
-    GridSlot("favorites", HomeShortcut.FAVORITES, R.string.home_panel_favorites, R.string.home_panel_group_mine),
-    GridSlot("hot-live", HomeShortcut.HOT_LIVE, R.string.home_panel_live, R.string.home_panel_group_discover),
-    GridSlot("live-categories", HomeShortcut.LIVE_CATEGORIES, R.string.home_panel_live_categories, R.string.home_panel_group_discover),
-    GridSlot("recommend", HomeShortcut.RECOMMEND, R.string.home_panel_recommend, R.string.home_panel_group_discover),
-)

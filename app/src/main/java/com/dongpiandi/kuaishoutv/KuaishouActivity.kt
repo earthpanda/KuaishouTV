@@ -691,6 +691,25 @@ class KuaishouActivity : TvMetricsActivity() {
             }
             return
         }
+        if (actionId?.startsWith(HomeShortcut.LIVE_PREFIX) == true) {
+            val roomId = actionId.removePrefix(HomeShortcut.LIVE_PREFIX)
+            lifecycleScope.launch {
+                val app = application as KuaishouTvApplication
+                val room = app.homePanel.liveRoom(roomId)
+                if (room == null) {
+                    Toast.makeText(this@KuaishouActivity, R.string.home_shortcut_live_unavailable, Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                try {
+                    val playback = app.content.resolveLive(room)
+                    val card = CardItem(room.id, room.title, room.ownerName, room.coverUrl, playback.streamUrl, liveRoom = room, live = true)
+                    playKuaishou(listOf(card), 0, null) { }
+                } catch (error: Exception) {
+                    Toast.makeText(this@KuaishouActivity, R.string.home_shortcut_live_unavailable, Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         when (actionId) {
             HomeShortcut.HOT_LIVE.actionId, HomeShortcut.LIVE_CATEGORIES.actionId -> {
                 selectFeed(Section.LIVE)
